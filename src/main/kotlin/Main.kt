@@ -1,5 +1,10 @@
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,6 +54,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import javafx.application.Platform
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -255,10 +261,15 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     var currentTrack by remember { mutableStateOf<DesktopTrack?>(null) }
     var lyricLines by remember { mutableStateOf<List<LrcLine>>(emptyList()) }
     var isShuffle by remember { mutableStateOf(false) }
+    var shuffledOrder by remember { mutableStateOf<List<String>>(emptyList()) }
+    var playHistory by remember { mutableStateOf<List<String>>(emptyList()) }
     var repeatMode by remember { mutableStateOf(RepeatMode.OFF) }
     var lastVolume by remember { mutableStateOf(prefs.getDouble("volume", 0.85).coerceAtLeast(0.1)) }
     var editingTrack by remember { mutableStateOf<DesktopTrack?>(null) }
+
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var isStatusVisible by remember { mutableStateOf(false) }
+    var statusJob by remember { mutableStateOf<Job?>(null) }
 
     val isPlaying by audioPlayer.isPlaying.collectAsState()
     val positionMs by audioPlayer.positionMs.collectAsState()
@@ -285,11 +296,29 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         LrcParser.findActiveIndex(lyricLines, positionMs)
     }
 
+    // Notif toast smooth & nggak ketimpa kalo dipanggil berkali-kali
     fun showStatus(msg: String) {
+        statusJob?.cancel()
         statusMessage = msg
-        scope.launch {
-            delay(2600)
-            if (statusMessage == msg) statusMessage = null
+        isStatusVisible = true
+        statusJob = scope.launch {
+            delay(2200)
+            isStatusVisible = false
+            delay(220)
+            if (!isStatusVisible) statusMessage = null
+        }
+    }
+
+    fun rebuildShuffledOrder(sourceTracks: List<DesktopTrack>, anchorPath: String? = null) {
+        if (sourceTracks.isEmpty()) {
+            shuffledOrder = emptyList()
+            return
+        }
+        val pool = sourceTracks.map { it.file.absolutePath }.shuffled()
+        shuffledOrder = if (anchorPath != null && pool.contains(anchorPath)) {
+            listOf(anchorPath) + pool.filter { it != anchorPath }
+        } else {
+            pool
         }
     }
 
@@ -300,6 +329,13 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                 DesktopMetadataEditor.scanFolder(folder)
             }
             tracks = scanned
+            val validPaths = scanned.map { it.file.absolutePath }.toSet()
+            playHistory = playHistory.filter { it in validPaths }
+            if (isShuffle) {
+                val kept = shuffledOrder.filter { it in validPaths }
+                val added = scanned.map { it.file.absolutePath }.filter { it !in kept }.shuffled()
+                shuffledOrder = kept + added
+            }
             val curPath = currentTrack?.file?.absolutePath
             if (curPath != null) {
                 currentTrack = scanned.find { it.file.absolutePath == curPath } ?: currentTrack
@@ -308,7 +344,11 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         }
     }
 
-    fun playTrack(track: DesktopTrack) {
+    fun playTrack(track: DesktopTrack, pushToHistory: Boolean = true) {
+        val prevPath = currentTrack?.file?.absolutePath
+        if (pushToHistory && prevPath != null && prevPath != track.file.absolutePath) {
+            playHistory = (playHistory + prevPath).takeLast(50)
+        }
         currentTrack = track
         audioPlayer.loadAndPlay(track.file)
         scope.launch {
@@ -319,6 +359,23 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         }
     }
 
+    fun toggleShuffle() {
+        val nextState = !isShuffle
+        isShuffle = nextState
+        if (nextState) {
+            rebuildShuffledOrder(tracks, anchorPath = currentTrack?.file?.absolutePath)
+        }
+    }
+
+    fun playShuffledFrom(source: List<DesktopTrack>) {
+        if (source.isEmpty()) return
+        isShuffle = true
+        rebuildShuffledOrder(source, anchorPath = null)
+        val firstPath = shuffledOrder.firstOrNull()
+        val firstTrack = source.find { it.file.absolutePath == firstPath } ?: source.random()
+        playTrack(firstTrack)
+    }
+
     fun playNext(fromAutoEnd: Boolean = false) {
         if (tracks.isEmpty()) return
         val current = currentTrack
@@ -326,18 +383,52 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             audioPlayer.loadAndPlay(current.file)
             return
         }
-        val next = when {
-            isShuffle && tracks.size > 1 ->
-                tracks.filter { it.file.absolutePath != current?.file?.absolutePath }.random()
-            current == null -> tracks.first()
-            else -> {
-                val idx = tracks.indexOfFirst { it.file.absolutePath == current.file.absolutePath }
-                if (fromAutoEnd && repeatMode == RepeatMode.OFF && idx >= tracks.lastIndex) {
-                    return
-                }
-                tracks[(idx + 1) % tracks.size]
+        if (current == null) {
+            val startTrack = if (isShuffle) {
+                if (shuffledOrder.isEmpty()) rebuildShuffledOrder(tracks)
+                tracks.find { it.file.absolutePath == shuffledOrder.firstOrNull() } ?: tracks.first()
+            } else {
+                tracks.first()
             }
+            playTrack(startTrack)
+            return
         }
+
+        val orderedList = if (isShuffle) {
+            val validFromOrder = shuffledOrder.mapNotNull { path ->
+                tracks.find { it.file.absolutePath == path }
+            }
+            if (validFromOrder.isEmpty()) {
+                rebuildShuffledOrder(tracks, anchorPath = current.file.absolutePath)
+                shuffledOrder.mapNotNull { path -> tracks.find { it.file.absolutePath == path } }
+                    .ifEmpty { tracks }
+            } else {
+                validFromOrder
+            }
+        } else {
+            tracks
+        }
+
+        val idx = orderedList.indexOfFirst { it.file.absolutePath == current.file.absolutePath }
+        val isLast = idx >= orderedList.lastIndex
+
+        if (isLast && fromAutoEnd && repeatMode == RepeatMode.OFF) {
+            return
+        }
+
+        val next = if (isLast && isShuffle) {
+            val reshuffled = tracks.map { it.file.absolutePath }.shuffled()
+            val adjusted = if (reshuffled.size > 1 && reshuffled.first() == current.file.absolutePath) {
+                reshuffled.drop(1) + reshuffled.first()
+            } else {
+                reshuffled
+            }
+            shuffledOrder = adjusted
+            tracks.find { it.file.absolutePath == adjusted.first() } ?: tracks.first()
+        } else {
+            orderedList[(idx + 1) % orderedList.size]
+        }
+
         playTrack(next)
     }
 
@@ -348,13 +439,30 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             return
         }
         val current = currentTrack
-        val prev = if (current == null) {
-            tracks.first()
-        } else {
-            val idx = tracks.indexOfFirst { it.file.absolutePath == current.file.absolutePath }
-            tracks[if (idx <= 0) tracks.lastIndex else idx - 1]
+        if (current == null) {
+            playTrack(tracks.first(), pushToHistory = false)
+            return
         }
-        playTrack(prev)
+
+        if (isShuffle && playHistory.isNotEmpty()) {
+            val prevPath = playHistory.last()
+            playHistory = playHistory.dropLast(1)
+            val prevTrack = tracks.find { it.file.absolutePath == prevPath }
+            if (prevTrack != null) {
+                playTrack(prevTrack, pushToHistory = false)
+                return
+            }
+        }
+
+        val orderedList = if (isShuffle && shuffledOrder.isNotEmpty()) {
+            shuffledOrder.mapNotNull { path -> tracks.find { it.file.absolutePath == path } }
+                .ifEmpty { tracks }
+        } else {
+            tracks
+        }
+        val idx = orderedList.indexOfFirst { it.file.absolutePath == current.file.absolutePath }
+        val prev = orderedList[if (idx <= 0) orderedList.lastIndex else idx - 1]
+        playTrack(prev, pushToHistory = false)
     }
 
     val latestPlayNext by rememberUpdatedState(newValue = { playNext(fromAutoEnd = true) })
@@ -408,7 +516,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Toolbar atas: Box kiri ambil sisa ruang penuh biar tombol kanan selalu nempel di pojok kanan
+            // Toolbar atas: pencarian ringkas + Refresh & Folder cuma tampil di menu Semua Lagu
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -416,16 +524,10 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 16.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
+                if (activeTab == AppTab.LIBRARY) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 380.dp)
+                            .width(230.dp)
                             .height(34.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (searchHovered || isSearchFocused) palette.selectedBg else palette.surfaceBg)
@@ -450,19 +552,14 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    "Cari lagu, artis, album...",
+                                    "Cari lagu...",
                                     color = palette.mutedText,
                                     fontSize = 12.sp
                                 )
                             }
                             BasicTextField(
                                 value = searchQuery,
-                                onValueChange = {
-                                    searchQuery = it
-                                    if (activeTab != AppTab.LIBRARY && it.isNotBlank()) {
-                                        activeTab = AppTab.LIBRARY
-                                    }
-                                },
+                                onValueChange = { searchQuery = it },
                                 singleLine = true,
                                 textStyle = LocalTextStyle.current.copy(
                                     color = palette.primaryText,
@@ -487,10 +584,9 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     }
                 }
 
-                // Grup pojok kanan selalu nempel di kanan
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Spacer(Modifier.weight(1f))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -522,26 +618,28 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         )
                     }
 
-                    Spacer(Modifier.width(10.dp))
+                    if (activeTab == AppTab.LIBRARY) {
+                        Spacer(Modifier.width(10.dp))
 
-                    TopIconButton(
-                        icon = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh",
-                        palette = palette,
-                        onClick = { reloadLibrary() }
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    TopIconButton(
-                        icon = Icons.Rounded.FolderOpen,
-                        contentDescription = "Pilih Folder",
-                        palette = palette,
-                        onClick = {
-                            chooseMusicFolder(musicFolder) { selected ->
-                                musicFolder = selected
-                                prefs.put("music_folder", selected.absolutePath)
+                        TopIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            palette = palette,
+                            onClick = { reloadLibrary() }
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        TopIconButton(
+                            icon = Icons.Rounded.FolderOpen,
+                            contentDescription = "Pilih Folder",
+                            palette = palette,
+                            onClick = {
+                                chooseMusicFolder(musicFolder) { selected ->
+                                    musicFolder = selected
+                                    prefs.put("music_folder", selected.absolutePath)
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
 
@@ -672,6 +770,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             palette = palette,
                             onSelectTrack = { playTrack(it) },
                             onEditTrack = { editingTrack = it },
+                            onPlayShuffle = { playShuffledFrom(filteredTracks) },
                             onPickFolder = {
                                 chooseMusicFolder(musicFolder) { selected ->
                                     musicFolder = selected
@@ -697,18 +796,23 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         )
                     }
 
-                    if (statusMessage != null) {
+                    AnimatedVisibility(
+                        visible = isStatusVisible && statusMessage != null,
+                        enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -it / 2 },
+                        exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 14.dp)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 14.dp)
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(palette.capsuleBg)
                                 .border(1.dp, palette.selectedBorder, RoundedCornerShape(20.dp))
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = statusMessage!!,
+                                text = statusMessage ?: "",
                                 color = palette.primaryText,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
@@ -744,19 +848,13 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     },
                     onPrevious = { playPrevious() },
                     onNext = { playNext(fromAutoEnd = false) },
-                    onToggleShuffle = { isShuffle = !isShuffle },
+                    onToggleShuffle = { toggleShuffle() },
                     onToggleRepeat = {
                         repeatMode = when (repeatMode) {
                             RepeatMode.OFF -> RepeatMode.ALL
                             RepeatMode.ALL -> RepeatMode.ONE
                             RepeatMode.ONE -> RepeatMode.OFF
                         }
-                        val label = when (repeatMode) {
-                            RepeatMode.OFF -> "Ulang: Mati"
-                            RepeatMode.ALL -> "Ulang: Semua lagu"
-                            RepeatMode.ONE -> "Ulang: 1 lagu"
-                        }
-                        showStatus(label)
                     },
                     onSeek = { audioPlayer.seekTo(it) },
                     onVolumeChange = {
@@ -1035,14 +1133,22 @@ private fun CapsuleIconButton(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
 
-    val bg = when {
-        hovered -> palette.hoverBg
-        active -> palette.selectedBg
-        else -> Color.Transparent
-    }
+    val bg by animateColorAsState(
+        targetValue = when {
+            hovered -> palette.hoverBg
+            active -> palette.accentBg.copy(alpha = 0.22f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(120)
+    )
     val tint = when {
         active || hovered -> palette.primaryText
-        else -> palette.secondaryText
+        else -> palette.secondaryText.copy(alpha = 0.72f)
+    }
+    val borderColor = when {
+        active -> palette.primaryText.copy(alpha = 0.75f)
+        hovered -> palette.border
+        else -> Color.Transparent
     }
     val buttonShape = RoundedCornerShape(8.dp)
 
@@ -1053,7 +1159,7 @@ private fun CapsuleIconButton(
             .background(bg)
             .border(
                 width = if (active || hovered) 1.dp else 0.dp,
-                color = if (active) palette.selectedBorder else if (hovered) palette.border else Color.Transparent,
+                color = borderColor,
                 shape = buttonShape
             )
             .hoverable(interaction)
@@ -1129,6 +1235,7 @@ private fun LibraryView(
     palette: AppPalette,
     onSelectTrack: (DesktopTrack) -> Unit,
     onEditTrack: (DesktopTrack) -> Unit,
+    onPlayShuffle: () -> Unit,
     onPickFolder: () -> Unit
 ) {
     Column(
@@ -1136,18 +1243,34 @@ private fun LibraryView(
             .fillMaxSize()
             .padding(horizontal = 24.dp, vertical = 18.dp)
     ) {
-        Text(
-            text = "Semua Lagu",
-            color = palette.primaryText,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.6).sp
-        )
-        Text(
-            text = if (isScanning) "Lagi nyari lagu di foldermu..." else "${tracks.size} track siap diputer (.mp3, .m4a, .wav)",
-            color = palette.secondaryText,
-            fontSize = 12.sp
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(
+                    text = "Semua Lagu",
+                    color = palette.primaryText,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.6).sp
+                )
+                Text(
+                    text = if (isScanning) "Lagi nyari lagu di foldermu..." else "${tracks.size} track siap diputer (.mp3, .m4a, .wav)",
+                    color = palette.secondaryText,
+                    fontSize = 12.sp
+                )
+            }
+            if (tracks.isNotEmpty()) {
+                PillTextButton(
+                    label = "Putar Acak",
+                    icon = Icons.Rounded.Shuffle,
+                    palette = palette,
+                    onClick = onPlayShuffle
+                )
+            }
+        }
 
         Spacer(Modifier.height(14.dp))
 
@@ -1519,7 +1642,6 @@ private fun AboutView(
             .padding(horizontal = 24.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header identitas aplikasi tanpa badge versi putih
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1562,7 +1684,6 @@ private fun AboutView(
             }
         }
 
-        // Kedua kartu dikunci tingginya sama persis pake IntrinsicSize.Min biar nggak ada ruang hitam kosong
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1633,7 +1754,6 @@ private fun AboutView(
             }
         }
 
-        // Kredit Teknologi & Library Open-Source
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1656,7 +1776,6 @@ private fun AboutView(
             InfoRow(label = "Ikon Antarmuka", value = "Material Icons Extended", palette = palette)
         }
 
-        // Tautan Proyek
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1883,7 +2002,7 @@ private fun FloatingCapsulePlayer(
                 ) {
                     CapsuleIconButton(
                         icon = Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
+                        contentDescription = if (isShuffle) "Acak: Aktif" else "Acak: Mati",
                         palette = palette,
                         active = isShuffle,
                         size = 30.dp,
