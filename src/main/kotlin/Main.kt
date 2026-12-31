@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,6 +61,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Desktop
 import java.awt.Dimension
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
@@ -70,6 +73,7 @@ import javax.swing.SwingUtilities
 import javax.swing.UIManager
 
 private val prefs: Preferences = Preferences.userRoot().node("music_player_desktop")
+private val avatarCache = mutableMapOf<String, ImageBitmap?>()
 
 private const val APP_NAME = "Pemutar Musik"
 private const val APP_VERSION = "1.0.0"
@@ -150,17 +154,62 @@ private fun decodeCoverBitmap(bytes: ByteArray?): ImageBitmap? {
     }.getOrNull()
 }
 
-private fun loadResourceBitmap(baseName: String): ImageBitmap? {
-    val loader = Thread.currentThread().contextClassLoader ?: return null
-    val extensions = listOf("png", "jpg", "jpeg", "PNG", "JPG", "JPEG")
-    for (ext in extensions) {
-        val stream = loader.getResourceAsStream("$baseName.$ext") ?: continue
-        val bitmap = runCatching {
-            stream.use { ImageIO.read(it)?.toComposeImageBitmap() }
-        }.getOrNull()
-        if (bitmap != null) return bitmap
+private fun scaleDownSharp(src: BufferedImage, targetSize: Int): BufferedImage {
+    val size = minOf(src.width, src.height)
+    if (size <= 0) return src
+    val x = (src.width - size) / 2
+    val y = (src.height - size) / 2
+
+    var current = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { img ->
+        val g = img.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.drawImage(src, 0, 0, size, size, x, y, x + size, y + size, null)
+        g.dispose()
     }
-    return null
+
+    if (current.width <= targetSize) return current
+
+    var w = current.width
+    while (w > targetSize) {
+        val nextW = (w / 2).coerceAtLeast(targetSize)
+        val tmp = BufferedImage(nextW, nextW, BufferedImage.TYPE_INT_ARGB)
+        val g = tmp.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.drawImage(current, 0, 0, nextW, nextW, null)
+        g.dispose()
+        current = tmp
+        w = nextW
+    }
+    return current
+}
+
+private fun loadResourceBitmap(baseName: String): ImageBitmap? {
+    if (avatarCache.containsKey(baseName)) return avatarCache[baseName]
+    val loader = Thread.currentThread().contextClassLoader
+    var loaded: ImageBitmap? = null
+    if (loader != null) {
+        val extensions = listOf("png", "jpg", "jpeg", "PNG", "JPG", "JPEG")
+        for (ext in extensions) {
+            val stream = loader.getResourceAsStream("$baseName.$ext") ?: continue
+            val bitmap = runCatching {
+                stream.use { input ->
+                    ImageIO.read(input)?.let { raw ->
+                        scaleDownSharp(raw, 200).toComposeImageBitmap()
+                    }
+                }
+            }.getOrNull()
+            if (bitmap != null) {
+                loaded = bitmap
+                break
+            }
+        }
+    }
+    avatarCache[baseName] = loaded
+    return loaded
 }
 
 private fun openExternalUrl(url: String, onError: (String) -> Unit) {
@@ -246,6 +295,10 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     var isGlassMode by remember { mutableStateOf(prefs.getBoolean("glass_mode", true)) }
     val palette = remember(isGlassMode) { buildPalette(isGlassMode) }
 
+    // Preload foto sekali pas awal buka aplikasi biar langsung muncul tanpa loading/kedip
+    val hanifAvatar = remember { loadResourceBitmap("hanif") }
+    val abyyAvatar = remember { loadResourceBitmap("abyy") }
+
     var musicFolder by remember {
         val savedPath = prefs.get("music_folder", null)
         val initial = savedPath?.let { File(it) }?.takeIf { it.exists() && it.isDirectory }
@@ -296,7 +349,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         LrcParser.findActiveIndex(lyricLines, positionMs)
     }
 
-    // Notif toast smooth & nggak ketimpa kalo dipanggil berkali-kali
     fun showStatus(msg: String) {
         statusJob?.cancel()
         statusMessage = msg
@@ -516,7 +568,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Toolbar atas: pencarian ringkas + Refresh & Folder cuma tampil di menu Semua Lagu
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -645,7 +696,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
             HorizontalDivider(thickness = 1.dp, color = palette.border)
 
-            // Area tengah: Sidebar + Konten Utama
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -790,6 +840,8 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
                         AppTab.ABOUT -> AboutView(
                             palette = palette,
+                            hanifAvatar = hanifAvatar,
+                            abyyAvatar = abyyAvatar,
                             onOpenUrl = { url ->
                                 openExternalUrl(url) { err -> showStatus(err) }
                             }
@@ -822,7 +874,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                 }
             }
 
-            // Floating Capsule Player Bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1401,6 +1452,7 @@ private fun TrackRow(
                     bitmap = cover!!,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -1528,6 +1580,7 @@ private fun LyricsView(
                         bitmap = coverBitmap,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.High,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -1626,15 +1679,10 @@ private fun LyricsView(
 @Composable
 private fun AboutView(
     palette: AppPalette,
+    hanifAvatar: ImageBitmap?,
+    abyyAvatar: ImageBitmap?,
     onOpenUrl: (String) -> Unit
 ) {
-    val hanifAvatar by produceState<ImageBitmap?>(null) {
-        value = withContext(Dispatchers.IO) { loadResourceBitmap("hanif") }
-    }
-    val abyyAvatar by produceState<ImageBitmap?>(null) {
-        value = withContext(Dispatchers.IO) { loadResourceBitmap("abyy") }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1847,10 +1895,10 @@ private fun CreditRow(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(50.dp)
+                .clip(RoundedCornerShape(13.dp))
                 .background(palette.selectedBg)
-                .border(1.dp, palette.border, RoundedCornerShape(12.dp)),
+                .border(1.dp, palette.border, RoundedCornerShape(13.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (avatar != null) {
@@ -1858,10 +1906,11 @@ private fun CreditRow(
                     bitmap = avatar,
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(fallbackIcon, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(22.dp))
+                Icon(fallbackIcon, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(24.dp))
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -1932,7 +1981,6 @@ private fun FloatingCapsulePlayer(
             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Kiri: Info lagu aktif
             Row(
                 modifier = Modifier.width(248.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1949,6 +1997,7 @@ private fun FloatingCapsulePlayer(
                             bitmap = coverBitmap,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            filterQuality = FilterQuality.High,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -1990,7 +2039,6 @@ private fun FloatingCapsulePlayer(
                 }
             }
 
-            // Tengah: Kontrol + jarak lega + garis musik tipis
             Column(
                 modifier = Modifier.weight(1f).padding(horizontal = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2100,7 +2148,6 @@ private fun FloatingCapsulePlayer(
                 }
             }
 
-            // Kanan: Tombol Lirik & Volume tipis
             Row(
                 modifier = Modifier.width(184.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2201,23 +2248,71 @@ private fun EditMetadataDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onSave(title, artist, album) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.accentBg,
-                    contentColor = palette.accentContent
-                ),
-                shape = RoundedCornerShape(10.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Simpan", fontWeight = FontWeight.SemiBold)
+                DialogButton(
+                    label = "Batal",
+                    isPrimary = false,
+                    palette = palette,
+                    onClick = onDismiss
+                )
+                DialogButton(
+                    label = "Simpan",
+                    isPrimary = true,
+                    palette = palette,
+                    onClick = { onSave(title, artist, album) }
+                )
             }
-        },
-        dismissButton = {
-            PillTextButton(
-                label = "Batal",
-                palette = palette,
-                onClick = onDismiss
-            )
         }
     )
+}
+
+@Composable
+private fun DialogButton(
+    label: String,
+    isPrimary: Boolean,
+    palette: AppPalette,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
+    val bg by animateColorAsState(
+        targetValue = when {
+            isPrimary && hovered -> Color(0xFFE2E2EA)
+            isPrimary -> palette.accentBg
+            hovered -> palette.hoverBg
+            else -> palette.selectedBg
+        },
+        animationSpec = tween(140)
+    )
+    val fg = if (isPrimary) palette.accentContent else palette.primaryText
+    val borderColor = when {
+        isPrimary -> Color.Transparent
+        hovered -> palette.primaryText.copy(alpha = 0.65f)
+        else -> palette.selectedBorder
+    }
+
+    Box(
+        modifier = Modifier
+            .height(38.dp)
+            .widthIn(min = 90.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
 }
