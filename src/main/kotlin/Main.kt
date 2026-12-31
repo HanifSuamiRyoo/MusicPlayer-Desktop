@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -14,7 +16,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.window.WindowDraggableArea
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -24,19 +26,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.*
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
 import javafx.application.Platform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -65,6 +72,7 @@ private data class AppPalette(
     val surfaceBg: Color,
     val hoverBg: Color,
     val selectedBg: Color,
+    val selectedBorder: Color,
     val border: Color,
     val primaryText: Color,
     val secondaryText: Color,
@@ -76,32 +84,34 @@ private data class AppPalette(
 private fun buildPalette(isGlass: Boolean): AppPalette = if (isGlass) {
     AppPalette(
         isGlass = true,
-        windowBg = Color(0xE80E0E12),
-        sidebarBg = Color(0x6616161C),
-        capsuleBg = Color(0xCC191920),
-        surfaceBg = Color(0x5522222A),
-        hoverBg = Color(0x28FFFFFF),
-        selectedBg = Color(0x24FFFFFF),
-        border = Color(0x26FFFFFF),
-        primaryText = Color(0xFFF5F5F7),
-        secondaryText = Color(0xFFB5B5BE),
-        mutedText = Color(0xFF7D7D87),
-        accentBg = Color(0xFFF5F5F7),
+        windowBg = Color(0xFF0E0E13),
+        sidebarBg = Color(0x99161620),
+        capsuleBg = Color(0xD81D1D26),
+        surfaceBg = Color(0xFF20202A),
+        hoverBg = Color(0x42FFFFFF),
+        selectedBg = Color(0x36FFFFFF),
+        selectedBorder = Color(0x70FFFFFF),
+        border = Color(0x33FFFFFF),
+        primaryText = Color(0xFFFFFFFF),
+        secondaryText = Color(0xFFD2D2DC),
+        mutedText = Color(0xFF9898A6),
+        accentBg = Color(0xFFFFFFFF),
         accentContent = Color(0xFF0A0A0D)
     )
 } else {
     AppPalette(
         isGlass = false,
         windowBg = Color(0xFF000000),
-        sidebarBg = Color(0xFF080808),
-        capsuleBg = Color(0xFF0F0F0F),
-        surfaceBg = Color(0xFF141414),
-        hoverBg = Color(0x1EFFFFFF),
-        selectedBg = Color(0xFF1F1F1F),
-        border = Color(0xFF242424),
+        sidebarBg = Color(0xFF09090C),
+        capsuleBg = Color(0xFF121216),
+        surfaceBg = Color(0xFF1A1A20),
+        hoverBg = Color(0xFF32323C),
+        selectedBg = Color(0xFF282832),
+        selectedBorder = Color(0xFF60606E),
+        border = Color(0xFF2E2E38),
         primaryText = Color(0xFFFFFFFF),
-        secondaryText = Color(0xFFA0A0A5),
-        mutedText = Color(0xFF62626A),
+        secondaryText = Color(0xFFC8C8D2),
+        mutedText = Color(0xFF8C8C99),
         accentBg = Color(0xFFFFFFFF),
         accentContent = Color(0xFF000000)
     )
@@ -140,7 +150,7 @@ fun main() {
     application {
         val windowState = rememberWindowState(
             width = 1040.dp,
-            height = 660.dp,
+            height = 680.dp,
             position = WindowPosition(Alignment.Center)
         )
 
@@ -154,53 +164,28 @@ fun main() {
             onCloseRequest = closeApp,
             state = windowState,
             title = "Music Player",
-            undecorated = true,
-            transparent = true,
+            undecorated = false,
+            transparent = false,
             resizable = true
         ) {
-            val isMaximized = windowState.placement == WindowPlacement.Maximized
-            val cornerRadius = if (isMaximized) 0.dp else 18.dp
-
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     background = Color.Black,
-                    surface = Color(0xFF101012),
+                    surface = Color(0xFF141418),
                     primary = Color.White,
                     onPrimary = Color.Black,
                     onBackground = Color.White,
                     onSurface = Color.White
                 )
             ) {
-                DesktopMusicApp(
-                    windowScope = this,
-                    audioPlayer = audioPlayer,
-                    cornerRadius = cornerRadius,
-                    isMaximized = isMaximized,
-                    onClose = closeApp,
-                    onMinimize = { windowState.isMinimized = true },
-                    onToggleMaximize = {
-                        windowState.placement = if (isMaximized) {
-                            WindowPlacement.Floating
-                        } else {
-                            WindowPlacement.Maximized
-                        }
-                    }
-                )
+                DesktopMusicApp(audioPlayer = audioPlayer)
             }
         }
     }
 }
 
 @Composable
-private fun DesktopMusicApp(
-    windowScope: FrameWindowScope,
-    audioPlayer: DesktopAudioPlayer,
-    cornerRadius: Dp,
-    isMaximized: Boolean,
-    onClose: () -> Unit,
-    onMinimize: () -> Unit,
-    onToggleMaximize: () -> Unit
-) {
+private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     val scope = rememberCoroutineScope()
 
     var isGlassMode by remember { mutableStateOf(prefs.getBoolean("glass_mode", true)) }
@@ -216,6 +201,7 @@ private fun DesktopMusicApp(
     var tracks by remember { mutableStateOf<List<DesktopTrack>>(emptyList()) }
     var isScanning by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
     var activeTab by remember { mutableStateOf(AppTab.LIBRARY) }
     var currentTrack by remember { mutableStateOf<DesktopTrack?>(null) }
     var lyricLines by remember { mutableStateOf<List<LrcLine>>(emptyList()) }
@@ -293,7 +279,8 @@ private fun DesktopMusicApp(
             return
         }
         val next = when {
-            isShuffle && tracks.size > 1 -> tracks.filter { it.file.absolutePath != current?.file?.absolutePath }.random()
+            isShuffle && tracks.size > 1 ->
+                tracks.filter { it.file.absolutePath != current?.file?.absolutePath }.random()
             current == null -> tracks.first()
             else -> {
                 val idx = tracks.indexOfFirst { it.file.absolutePath == current.file.absolutePath }
@@ -333,17 +320,16 @@ private fun DesktopMusicApp(
         reloadLibrary(musicFolder)
     }
 
-    val shape = RoundedCornerShape(cornerRadius)
     val effectiveDuration = if (durationMs > 0L) durationMs else (currentTrack?.durationMs ?: 0L)
+    val searchInteraction = remember { MutableInteractionSource() }
+    val searchHovered by searchInteraction.collectIsHoveredAsState()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(shape)
             .background(palette.windowBg)
-            .border(if (isMaximized) 0.dp else 1.dp, palette.border, shape)
     ) {
-        // Latar blur ala Apple Music pas mode Glass aktif
+        // Latar blur album pas mode Glass aktif
         if (palette.isGlass) {
             if (activeCoverBitmap != null) {
                 Image(
@@ -353,7 +339,7 @@ private fun DesktopMusicApp(
                     modifier = Modifier
                         .fillMaxSize()
                         .blur(76.dp)
-                        .alpha(0.28f)
+                        .alpha(0.30f)
                 )
             }
             Box(
@@ -362,9 +348,9 @@ private fun DesktopMusicApp(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0x99121218),
-                                Color(0xCC0D0D11),
-                                Color(0xE609090C)
+                                Color(0x9914141D),
+                                Color(0xCC0D0D12),
+                                Color(0xE809090D)
                             )
                         )
                     )
@@ -372,144 +358,143 @@ private fun DesktopMusicApp(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar macOS yang bisa di-drag
-            with(windowScope) {
-                WindowDraggableArea(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MacTrafficLights(
-                            onClose = onClose,
-                            onMinimize = onMinimize,
-                            onToggleMaximize = onToggleMaximize
+            // Toolbar atas (di bawah title bar Windows bawaan)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Kolom pencarian dengan highlight jelas saat hover/fokus
+                Row(
+                    modifier = Modifier
+                        .widthIn(min = 240.dp, max = 400.dp)
+                        .weight(1f, fill = false)
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (searchHovered || isSearchFocused) palette.selectedBg else palette.surfaceBg)
+                        .border(
+                            width = 1.dp,
+                            color = if (isSearchFocused) palette.selectedBorder
+                            else if (searchHovered) palette.primaryText.copy(alpha = 0.45f)
+                            else palette.border,
+                            shape = RoundedCornerShape(10.dp)
                         )
-
-                        Spacer(Modifier.width(20.dp))
-
-                        // Search pill rapih
-                        Row(
-                            modifier = Modifier
-                                .widthIn(min = 240.dp, max = 380.dp)
-                                .weight(1f, fill = false)
-                                .height(32.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.surfaceBg)
-                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = palette.mutedText,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        "Cari lagu, artis, album...",
-                                        color = palette.mutedText,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                androidx.compose.foundation.text.BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = {
-                                        searchQuery = it
-                                        if (activeTab == AppTab.LYRICS && it.isNotBlank()) {
-                                            activeTab = AppTab.LIBRARY
-                                        }
-                                    },
-                                    singleLine = true,
-                                    textStyle = LocalTextStyle.current.copy(
-                                        color = palette.primaryText,
-                                        fontSize = 12.sp
-                                    ),
-                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.primaryText),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            if (searchQuery.isNotEmpty()) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Hapus",
-                                    tint = palette.mutedText,
-                                    modifier = Modifier
-                                        .size(15.dp)
-                                        .clickable { searchQuery = "" }
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        // Toggle Glass / OLED Solid
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.surfaceBg)
-                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                                .padding(3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ModePill(
-                                label = "Glass",
-                                icon = Icons.Rounded.AutoAwesome,
-                                selected = isGlassMode,
-                                palette = palette,
-                                onClick = {
-                                    isGlassMode = true
-                                    prefs.putBoolean("glass_mode", true)
-                                }
-                            )
-                            ModePill(
-                                label = "OLED",
-                                icon = Icons.Rounded.DarkMode,
-                                selected = !isGlassMode,
-                                palette = palette,
-                                onClick = {
-                                    isGlassMode = false
-                                    prefs.putBoolean("glass_mode", false)
-                                }
+                        .hoverable(searchInteraction)
+                        .padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = if (isSearchFocused || searchHovered) palette.primaryText else palette.mutedText,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                "Cari lagu, artis, album...",
+                                color = palette.mutedText,
+                                fontSize = 12.sp
                             )
                         }
-
-                        Spacer(Modifier.width(8.dp))
-
-                        TopIconButton(
-                            icon = Icons.Rounded.Refresh,
-                            tooltip = "Refresh",
-                            palette = palette,
-                            onClick = { reloadLibrary() }
-                        )
-                        TopIconButton(
-                            icon = Icons.Rounded.FolderOpen,
-                            tooltip = "Pilih Folder",
-                            palette = palette,
-                            onClick = {
-                                chooseMusicFolder(musicFolder) { selected ->
-                                    musicFolder = selected
-                                    prefs.put("music_folder", selected.absolutePath)
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                searchQuery = it
+                                if (activeTab == AppTab.LYRICS && it.isNotBlank()) {
+                                    activeTab = AppTab.LIBRARY
                                 }
-                            }
+                            },
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.copy(
+                                color = palette.primaryText,
+                                fontSize = 12.sp
+                            ),
+                            cursorBrush = SolidColor(palette.primaryText),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { isSearchFocused = it.isFocused }
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        CapsuleIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Hapus",
+                            palette = palette,
+                            size = 20.dp,
+                            iconSize = 14.dp,
+                            onClick = { searchQuery = "" }
                         )
                     }
                 }
+
+                Spacer(Modifier.weight(1f))
+
+                // Toggle Glass / OLED
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.surfaceBg)
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ModePill(
+                        label = "Glass",
+                        icon = Icons.Rounded.AutoAwesome,
+                        selected = isGlassMode,
+                        palette = palette,
+                        onClick = {
+                            isGlassMode = true
+                            prefs.putBoolean("glass_mode", true)
+                        }
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    ModePill(
+                        label = "OLED",
+                        icon = Icons.Rounded.DarkMode,
+                        selected = !isGlassMode,
+                        palette = palette,
+                        onClick = {
+                            isGlassMode = false
+                            prefs.putBoolean("glass_mode", false)
+                        }
+                    )
+                }
+
+                Spacer(Modifier.width(10.dp))
+
+                TopIconButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = "Refresh",
+                    palette = palette,
+                    onClick = { reloadLibrary() }
+                )
+                Spacer(Modifier.width(4.dp))
+                TopIconButton(
+                    icon = Icons.Rounded.FolderOpen,
+                    contentDescription = "Pilih Folder",
+                    palette = palette,
+                    onClick = {
+                        chooseMusicFolder(musicFolder) { selected ->
+                            musicFolder = selected
+                            prefs.put("music_folder", selected.absolutePath)
+                        }
+                    }
+                )
             }
 
             HorizontalDivider(thickness = 1.dp, color = palette.border)
 
             // Area tengah: Sidebar + Konten Utama
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                // Sidebar kiri ala Finder / Apple Music
+                // Sidebar kiri
                 Column(
                     modifier = Modifier
-                        .width(210.dp)
+                        .width(214.dp)
                         .fillMaxHeight()
                         .background(palette.sidebarBg)
                         .padding(horizontal = 12.dp, vertical = 16.dp)
@@ -547,7 +532,7 @@ private fun DesktopMusicApp(
                         palette = palette,
                         onClick = { activeTab = AppTab.LIBRARY }
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     SidebarItem(
                         icon = Icons.Rounded.Lyrics,
                         label = "Lirik",
@@ -580,22 +565,17 @@ private fun DesktopMusicApp(
                             color = palette.secondaryText,
                             fontSize = 11.sp
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Ganti Folder",
-                            color = palette.primaryText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.hoverBg)
-                                .clickable {
-                                    chooseMusicFolder(musicFolder) { selected ->
-                                        musicFolder = selected
-                                        prefs.put("music_folder", selected.absolutePath)
-                                    }
+                        Spacer(Modifier.height(10.dp))
+                        PillTextButton(
+                            label = "Ganti Folder",
+                            palette = palette,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                chooseMusicFolder(musicFolder) { selected ->
+                                    musicFolder = selected
+                                    prefs.put("music_folder", selected.absolutePath)
                                 }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                            }
                         )
                     }
                 }
@@ -636,7 +616,6 @@ private fun DesktopMusicApp(
                         )
                     }
 
-                    // Toast mini melayang
                     if (statusMessage != null) {
                         Box(
                             modifier = Modifier
@@ -644,7 +623,7 @@ private fun DesktopMusicApp(
                                 .padding(top = 14.dp)
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(palette.capsuleBg)
-                                .border(1.dp, palette.border, RoundedCornerShape(20.dp))
+                                .border(1.dp, palette.selectedBorder, RoundedCornerShape(20.dp))
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -658,7 +637,7 @@ private fun DesktopMusicApp(
                 }
             }
 
-            // Floating Capsule Player Bar ala iOS / Apple Music
+            // Floating Capsule Player Bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -708,7 +687,6 @@ private fun DesktopMusicApp(
         }
     }
 
-    // Dialog Edit Metadata (otomatis lepas lock Windows sebelum simpan!)
     editingTrack?.let { target ->
         EditMetadataDialog(
             track = target,
@@ -751,34 +729,131 @@ private fun DesktopMusicApp(
 }
 
 @Composable
-private fun MacTrafficLights(
-    onClose: () -> Unit,
-    onMinimize: () -> Unit,
-    onToggleMaximize: () -> Unit
+private fun ThinSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onValueChangeFinished: ((Float) -> Unit)? = null,
+    activeColor: Color = Color.White,
+    inactiveColor: Color = Color(0x44FFFFFF),
+    thumbColor: Color = Color.White
 ) {
-    val groupInteraction = remember { MutableInteractionSource() }
-    val isHovered by groupInteraction.collectIsHoveredAsState()
+    val clamped = value.coerceIn(0f, 1f)
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    var isDragging by remember { mutableStateOf(false) }
+    var lastFraction by remember { mutableStateOf(clamped) }
 
-    Row(
-        modifier = Modifier.hoverable(groupInteraction),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val latestOnChange by rememberUpdatedState(onValueChange)
+    val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
+
+    val trackHeight = if (isHovered || isDragging) 6.dp else 4.dp
+    val thumbSize = if (isHovered || isDragging) 14.dp else 10.dp
+
+    BoxWithConstraints(
+        modifier = modifier
+            .height(22.dp)
+            .hoverable(interaction)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    val width = size.width.toFloat().coerceAtLeast(1f)
+                    val fraction = (offset.x / width).coerceIn(0f, 1f)
+                    lastFraction = fraction
+                    latestOnChange(fraction)
+                    latestOnFinished?.invoke(fraction)
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        val width = size.width.toFloat().coerceAtLeast(1f)
+                        val fraction = (offset.x / width).coerceIn(0f, 1f)
+                        lastFraction = fraction
+                        latestOnChange(fraction)
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        latestOnFinished?.invoke(lastFraction)
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        latestOnFinished?.invoke(lastFraction)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val width = size.width.toFloat().coerceAtLeast(1f)
+                        val fraction = (change.position.x / width).coerceIn(0f, 1f)
+                        lastFraction = fraction
+                        latestOnChange(fraction)
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
     ) {
-        TrafficDot(color = Color(0xFFFF5F57), hovered = isHovered, onClick = onClose)
-        TrafficDot(color = Color(0xFFFEBC2E), hovered = isHovered, onClick = onMinimize)
-        TrafficDot(color = Color(0xFF28C840), hovered = isHovered, onClick = onToggleMaximize)
+        val availableTrack = maxWidth
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(trackHeight)
+                .clip(CircleShape)
+                .background(if (enabled) inactiveColor else inactiveColor.copy(alpha = 0.45f))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(if (enabled) clamped else 0f)
+                .height(trackHeight)
+                .clip(CircleShape)
+                .background(if (enabled) activeColor else activeColor.copy(alpha = 0.3f))
+        )
+        if (enabled) {
+            val thumbOffset = ((availableTrack - thumbSize) * clamped).coerceAtLeast(0.dp)
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(thumbSize)
+                    .clip(CircleShape)
+                    .background(thumbColor)
+                    .border(1.dp, Color(0x66000000), CircleShape)
+            )
+        }
     }
 }
 
 @Composable
-private fun TrafficDot(color: Color, hovered: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(12.dp)
-            .clip(CircleShape)
-            .background(if (hovered) color else color.copy(alpha = 0.88f))
-            .clickable(onClick = onClick)
+private fun PillTextButton(
+    label: String,
+    palette: AppPalette,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
+    val bg by animateColorAsState(
+        targetValue = if (hovered) palette.accentBg else palette.selectedBg,
+        animationSpec = tween(140)
     )
+    val fg by animateColorAsState(
+        targetValue = if (hovered) palette.accentContent else palette.primaryText,
+        animationSpec = tween(140)
+    )
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(1.dp, if (hovered) palette.accentBg else palette.selectedBorder, RoundedCornerShape(8.dp))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable
@@ -789,41 +864,115 @@ private fun ModePill(
     palette: AppPalette,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
     val bg by animateColorAsState(
-        targetValue = if (selected) palette.accentBg else Color.Transparent,
-        animationSpec = tween(180)
+        targetValue = when {
+            selected -> palette.accentBg
+            hovered -> palette.hoverBg
+            else -> Color.Transparent
+        },
+        animationSpec = tween(150)
     )
-    val fg = if (selected) palette.accentContent else palette.secondaryText
+    val fg = when {
+        selected -> palette.accentContent
+        hovered -> palette.primaryText
+        else -> palette.secondaryText
+    }
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
             .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
-        Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun TopIconButton(
     icon: ImageVector,
-    tooltip: String,
+    contentDescription: String,
     palette: AppPalette,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
     Box(
         modifier = Modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .hoverable(remember { MutableInteractionSource() })
-            .clickable(onClick = onClick),
+            .size(32.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (hovered) palette.hoverBg else palette.surfaceBg)
+            .border(1.dp, if (hovered) palette.selectedBorder else palette.border, RoundedCornerShape(9.dp))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = tooltip, tint = palette.secondaryText, modifier = Modifier.size(18.dp))
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (hovered) palette.primaryText else palette.secondaryText,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun CapsuleIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    palette: AppPalette,
+    active: Boolean = false,
+    size: androidx.compose.ui.unit.Dp = 32.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 18.dp,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
+    val bg = when {
+        hovered -> palette.hoverBg
+        active -> palette.selectedBg
+        else -> Color.Transparent
+    }
+    val tint = when {
+        active || hovered -> palette.primaryText
+        else -> palette.secondaryText
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bg)
+            .border(
+                width = if (active || hovered) 1.dp else 0.dp,
+                color = if (active) palette.selectedBorder else if (hovered) palette.border else Color.Transparent,
+                shape = CircleShape
+            )
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+            if (active) {
+                Spacer(Modifier.height(1.dp))
+                Box(
+                    modifier = Modifier
+                        .size(3.dp)
+                        .clip(CircleShape)
+                        .background(palette.primaryText)
+                )
+            }
+        }
     }
 }
 
@@ -835,24 +984,50 @@ private fun SidebarItem(
     palette: AppPalette,
     onClick: () -> Unit
 ) {
-    val bg = if (selected) palette.selectedBg else Color.Transparent
-    val fg = if (selected) palette.primaryText else palette.secondaryText
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
+    val bg by animateColorAsState(
+        targetValue = when {
+            selected -> palette.selectedBg
+            hovered -> palette.hoverBg
+            else -> Color.Transparent
+        },
+        animationSpec = tween(140)
+    )
+    val borderColor = when {
+        selected -> palette.selectedBorder
+        hovered -> palette.border
+        else -> Color.Transparent
+    }
+    val fg = if (selected || hovered) palette.primaryText else palette.secondaryText
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .clickable(onClick = onClick)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(16.dp)
+                .clip(CircleShape)
+                .background(if (selected) palette.accentBg else Color.Transparent)
+        )
+        Spacer(Modifier.width(8.dp))
         Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
         Text(
             text = label,
             color = fg,
             fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            fontWeight = if (selected || hovered) FontWeight.SemiBold else FontWeight.Normal
         )
     }
 }
@@ -913,7 +1088,7 @@ private fun LibraryView(
                         color = palette.secondaryText,
                         fontSize = 12.sp
                     )
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = onPickFolder,
                         colors = ButtonDefaults.buttonColors(
@@ -927,7 +1102,6 @@ private fun LibraryView(
                 }
             }
         } else {
-            // Header kolom ala macOS
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -942,12 +1116,12 @@ private fun LibraryView(
                 Spacer(Modifier.width(34.dp))
             }
             HorizontalDivider(thickness = 1.dp, color = palette.border)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 itemsIndexed(tracks, key = { _, t -> t.file.absolutePath }) { _, track ->
                     val isSelected = currentTrack?.file?.absolutePath == track.file.absolutePath
@@ -987,14 +1161,20 @@ private fun TrackRow(
         hovered -> palette.hoverBg
         else -> Color.Transparent
     }
+    val rowBorder = when {
+        isSelected -> palette.selectedBorder
+        hovered -> palette.border
+        else -> Color.Transparent
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
+            .border(1.dp, rowBorder, RoundedCornerShape(10.dp))
             .hoverable(interaction)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1040,7 +1220,7 @@ private fun TrackRow(
                 text = track.title,
                 color = palette.primaryText,
                 fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (isSelected || hovered) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1048,7 +1228,7 @@ private fun TrackRow(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "LRC",
-                    color = palette.mutedText,
+                    color = palette.secondaryText,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -1061,7 +1241,7 @@ private fun TrackRow(
 
         Text(
             text = track.artist,
-            color = palette.secondaryText,
+            color = if (hovered || isSelected) palette.primaryText else palette.secondaryText,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1077,23 +1257,19 @@ private fun TrackRow(
         )
         Text(
             text = LrcParser.formatTime(track.durationMs),
-            color = palette.mutedText,
+            color = palette.secondaryText,
             fontSize = 12.sp,
             modifier = Modifier.width(54.dp)
         )
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onEdit),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(modifier = Modifier.width(30.dp), contentAlignment = Alignment.Center) {
             if (hovered || isSelected) {
-                Icon(
-                    Icons.Rounded.Edit,
+                CapsuleIconButton(
+                    icon = Icons.Rounded.Edit,
                     contentDescription = "Edit Metadata",
-                    tint = palette.secondaryText,
-                    modifier = Modifier.size(15.dp)
+                    palette = palette,
+                    size = 28.dp,
+                    iconSize = 15.dp,
+                    onClick = onEdit
                 )
             }
         }
@@ -1123,7 +1299,6 @@ private fun LyricsView(
             .padding(horizontal = 32.dp, vertical = 28.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Kiri: Cover Album besar ala Apple Music
         Column(
             modifier = Modifier.width(260.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1173,7 +1348,6 @@ private fun LyricsView(
 
         Spacer(Modifier.width(40.dp))
 
-        // Kanan: Lirik sinkron
         Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
             if (lines.isEmpty()) {
                 Column {
@@ -1195,13 +1369,19 @@ private fun LyricsView(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(vertical = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     itemsIndexed(lines) { index, line ->
                         val isActive = index == activeIndex
+                        val interaction = remember { MutableInteractionSource() }
+                        val hovered by interaction.collectIsHoveredAsState()
+
                         val color by animateColorAsState(
-                            targetValue = if (isActive) palette.primaryText else palette.mutedText.copy(alpha = 0.7f),
-                            animationSpec = tween(220)
+                            targetValue = when {
+                                isActive || hovered -> palette.primaryText
+                                else -> palette.mutedText.copy(alpha = 0.85f)
+                            },
+                            animationSpec = tween(180)
                         )
                         Text(
                             text = line.text,
@@ -1211,12 +1391,18 @@ private fun LyricsView(
                             lineHeight = 32.sp,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (hovered) palette.hoverBg.copy(alpha = 0.6f) else Color.Transparent)
                                 .graphicsLayer {
-                                    alpha = if (isActive) 1f else 0.55f
+                                    alpha = when {
+                                        isActive -> 1f
+                                        hovered -> 0.95f
+                                        else -> 0.6f
+                                    }
                                 }
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onSeek(line.timeMs) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .hoverable(interaction)
+                                .clickable(interactionSource = interaction, indication = null) { onSeek(line.timeMs) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }
@@ -1259,9 +1445,12 @@ private fun FloatingCapsulePlayer(
         0f
     }
 
+    val playInteraction = remember { MutableInteractionSource() }
+    val playHovered by playInteraction.collectIsHoveredAsState()
+
     val shape = RoundedCornerShape(22.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().height(84.dp),
+        modifier = Modifier.fillMaxWidth().height(86.dp),
         shape = shape,
         color = palette.capsuleBg,
         border = BorderStroke(1.dp, palette.border)
@@ -1272,7 +1461,7 @@ private fun FloatingCapsulePlayer(
         ) {
             // Kiri: Info lagu aktif
             Row(
-                modifier = Modifier.width(250.dp),
+                modifier = Modifier.width(248.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -1317,18 +1506,18 @@ private fun FloatingCapsulePlayer(
                     )
                 }
                 if (track != null) {
-                    IconButton(onClick = onEditCurrent, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            Icons.Rounded.Edit,
-                            contentDescription = "Edit Metadata",
-                            tint = palette.mutedText,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    CapsuleIconButton(
+                        icon = Icons.Rounded.Edit,
+                        contentDescription = "Edit Metadata",
+                        palette = palette,
+                        size = 28.dp,
+                        iconSize = 15.dp,
+                        onClick = onEditCurrent
+                    )
                 }
             }
 
-            // Tengah: Kontrol + Seek bar
+            // Tengah: Kontrol + Seek bar tipis
             Column(
                 modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1336,130 +1525,136 @@ private fun FloatingCapsulePlayer(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            Icons.Rounded.Shuffle,
-                            contentDescription = "Shuffle",
-                            tint = if (isShuffle) palette.primaryText else palette.mutedText,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                    IconButton(onClick = onPrevious, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            Icons.Rounded.SkipPrevious,
-                            contentDescription = "Previous",
-                            tint = palette.primaryText,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    CapsuleIconButton(
+                        icon = Icons.Rounded.Shuffle,
+                        contentDescription = "Shuffle",
+                        palette = palette,
+                        active = isShuffle,
+                        size = 30.dp,
+                        iconSize = 17.dp,
+                        onClick = onToggleShuffle
+                    )
+                    CapsuleIconButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Previous",
+                        palette = palette,
+                        size = 32.dp,
+                        iconSize = 22.dp,
+                        onClick = onPrevious
+                    )
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
-                            .background(palette.accentBg)
-                            .clickable(onClick = onTogglePlayPause),
+                            .background(if (playHovered) Color(0xFFE2E2EA) else palette.accentBg)
+                            .border(
+                                width = if (playHovered) 2.dp else 0.dp,
+                                color = if (playHovered) palette.selectedBorder else Color.Transparent,
+                                shape = CircleShape
+                            )
+                            .hoverable(playInteraction)
+                            .clickable(interactionSource = playInteraction, indication = null, onClick = onTogglePlayPause),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = "Play/Pause",
                             tint = palette.accentContent,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(23.dp)
                         )
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            Icons.Rounded.SkipNext,
-                            contentDescription = "Next",
-                            tint = palette.primaryText,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    IconButton(onClick = onToggleRepeat, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            Icons.Rounded.Repeat,
-                            contentDescription = "Repeat",
-                            tint = if (isRepeat) palette.primaryText else palette.mutedText,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
+                    CapsuleIconButton(
+                        icon = Icons.Rounded.SkipNext,
+                        contentDescription = "Next",
+                        palette = palette,
+                        size = 32.dp,
+                        iconSize = 22.dp,
+                        onClick = onNext
+                    )
+                    CapsuleIconButton(
+                        icon = Icons.Rounded.Repeat,
+                        contentDescription = "Repeat",
+                        palette = palette,
+                        active = isRepeat,
+                        size = 30.dp,
+                        iconSize = 17.dp,
+                        onClick = onToggleRepeat
+                    )
                 }
 
+                Spacer(Modifier.height(2.dp))
+
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(20.dp),
+                    modifier = Modifier.fillMaxWidth().height(22.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = LrcParser.formatTime(
                             if (isSeeking) (seekFraction * durationMs).toLong() else positionMs
                         ),
-                        color = palette.mutedText,
+                        color = palette.secondaryText,
                         fontSize = 10.sp,
                         modifier = Modifier.width(34.dp)
                     )
-                    Slider(
+                    ThinSlider(
                         value = progressFraction,
                         onValueChange = {
                             isSeeking = true
                             seekFraction = it
                         },
-                        onValueChangeFinished = {
-                            val targetMs = (seekFraction * durationMs).toLong()
-                            onSeek(targetMs)
+                        onValueChangeFinished = { finalFraction ->
+                            onSeek((finalFraction * durationMs).toLong())
                             isSeeking = false
                         },
-                        valueRange = 0f..1f,
                         enabled = durationMs > 0L,
-                        colors = SliderDefaults.colors(
-                            thumbColor = palette.primaryText,
-                            activeTrackColor = palette.primaryText,
-                            inactiveTrackColor = palette.border
-                        ),
-                        modifier = Modifier.weight(1f).height(18.dp)
+                        activeColor = palette.primaryText,
+                        inactiveColor = palette.border,
+                        thumbColor = palette.primaryText,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = LrcParser.formatTime(durationMs),
-                        color = palette.mutedText,
+                        color = palette.secondaryText,
                         fontSize = 10.sp,
-                        modifier = Modifier.width(34.dp).padding(start = 4.dp)
+                        modifier = Modifier.width(36.dp).padding(start = 8.dp)
                     )
                 }
             }
 
-            // Kanan: Lirik & Volume
+            // Kanan: Lirik & Volume tipis
             Row(
-                modifier = Modifier.width(175.dp),
+                modifier = Modifier.width(182.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
-                IconButton(onClick = onToggleLyrics, modifier = Modifier.size(30.dp)) {
-                    Icon(
-                        Icons.Rounded.Lyrics,
-                        contentDescription = "Lirik",
-                        tint = if (isLyricsOpen) palette.primaryText else palette.mutedText,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                IconButton(onClick = onToggleMute, modifier = Modifier.size(30.dp)) {
-                    Icon(
-                        if (volume <= 0.01) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                        contentDescription = "Volume",
-                        tint = palette.secondaryText,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Slider(
+                CapsuleIconButton(
+                    icon = Icons.Rounded.Lyrics,
+                    contentDescription = "Lirik",
+                    palette = palette,
+                    active = isLyricsOpen,
+                    size = 32.dp,
+                    iconSize = 18.dp,
+                    onClick = onToggleLyrics
+                )
+                Spacer(Modifier.width(4.dp))
+                CapsuleIconButton(
+                    icon = if (volume <= 0.01) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                    contentDescription = "Volume",
+                    palette = palette,
+                    size = 32.dp,
+                    iconSize = 18.dp,
+                    onClick = onToggleMute
+                )
+                Spacer(Modifier.width(6.dp))
+                ThinSlider(
                     value = volume.toFloat().coerceIn(0f, 1f),
                     onValueChange = { onVolumeChange(it.toDouble()) },
-                    valueRange = 0f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = palette.primaryText,
-                        activeTrackColor = palette.primaryText,
-                        inactiveTrackColor = palette.border
-                    ),
-                    modifier = Modifier.width(92.dp).height(18.dp)
+                    activeColor = palette.primaryText,
+                    inactiveColor = palette.border,
+                    thumbColor = palette.primaryText,
+                    modifier = Modifier.width(96.dp)
                 )
             }
         }
@@ -1478,19 +1673,20 @@ private fun EditMetadataDialog(
     var album by remember(track) { mutableStateOf(track.album) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = palette.primaryText.copy(alpha = 0.7f),
+        focusedBorderColor = palette.primaryText,
         unfocusedBorderColor = palette.border,
         focusedTextColor = palette.primaryText,
         unfocusedTextColor = palette.primaryText,
-        focusedLabelColor = palette.secondaryText,
-        unfocusedLabelColor = palette.mutedText,
+        focusedLabelColor = palette.primaryText,
+        unfocusedLabelColor = palette.secondaryText,
         cursorColor = palette.primaryText
     )
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF141418),
-        shape = RoundedCornerShape(18.dp),
+        containerColor = Color(0xFF1A1A22),
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(16.dp),
         title = {
             Text(
                 text = "Edit Metadata",
@@ -1540,9 +1736,11 @@ private fun EditMetadataDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = palette.secondaryText)
-            }
+            PillTextButton(
+                label = "Batal",
+                palette = palette,
+                onClick = onDismiss
+            )
         }
     )
 }
