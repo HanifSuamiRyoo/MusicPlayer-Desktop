@@ -78,6 +78,12 @@ private enum class AppTab {
     ABOUT
 }
 
+private enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE
+}
+
 private data class AppPalette(
     val isGlass: Boolean,
     val windowBg: Color,
@@ -136,6 +142,19 @@ private fun decodeCoverBitmap(bytes: ByteArray?): ImageBitmap? {
     return runCatching {
         ImageIO.read(ByteArrayInputStream(bytes))?.toComposeImageBitmap()
     }.getOrNull()
+}
+
+private fun loadResourceBitmap(baseName: String): ImageBitmap? {
+    val loader = Thread.currentThread().contextClassLoader ?: return null
+    val extensions = listOf("png", "jpg", "jpeg", "PNG", "JPG", "JPEG")
+    for (ext in extensions) {
+        val stream = loader.getResourceAsStream("$baseName.$ext") ?: continue
+        val bitmap = runCatching {
+            stream.use { ImageIO.read(it)?.toComposeImageBitmap() }
+        }.getOrNull()
+        if (bitmap != null) return bitmap
+    }
+    return null
 }
 
 private fun openExternalUrl(url: String, onError: (String) -> Unit) {
@@ -236,7 +255,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     var currentTrack by remember { mutableStateOf<DesktopTrack?>(null) }
     var lyricLines by remember { mutableStateOf<List<LrcLine>>(emptyList()) }
     var isShuffle by remember { mutableStateOf(false) }
-    var isRepeat by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableStateOf(RepeatMode.OFF) }
     var lastVolume by remember { mutableStateOf(prefs.getDouble("volume", 0.85).coerceAtLeast(0.1)) }
     var editingTrack by remember { mutableStateOf<DesktopTrack?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -303,8 +322,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     fun playNext(fromAutoEnd: Boolean = false) {
         if (tracks.isEmpty()) return
         val current = currentTrack
-        if (fromAutoEnd && isRepeat && current != null) {
-            audioPlayer.seekTo(0L)
+        if (fromAutoEnd && repeatMode == RepeatMode.ONE && current != null) {
             audioPlayer.loadAndPlay(current.file)
             return
         }
@@ -314,6 +332,9 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             current == null -> tracks.first()
             else -> {
                 val idx = tracks.indexOfFirst { it.file.absolutePath == current.file.absolutePath }
+                if (fromAutoEnd && repeatMode == RepeatMode.OFF && idx >= tracks.lastIndex) {
+                    return
+                }
                 tracks[(idx + 1) % tracks.size]
             }
         }
@@ -387,7 +408,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Toolbar atas di bawah title bar Windows bawaan
+            // Toolbar atas: Box kiri ambil sisa ruang penuh biar tombol kanan selalu nempel di pojok kanan
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -395,123 +416,133 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .widthIn(min = 240.dp, max = 400.dp)
-                        .weight(1f, fill = false)
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (searchHovered || isSearchFocused) palette.selectedBg else palette.surfaceBg)
-                        .border(
-                            width = 1.dp,
-                            color = if (isSearchFocused) palette.selectedBorder
-                            else if (searchHovered) palette.primaryText.copy(alpha = 0.45f)
-                            else palette.border,
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .hoverable(searchInteraction)
-                        .padding(horizontal = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .weight(1f)
+                        .padding(end = 16.dp),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Icon(
-                        Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = if (isSearchFocused || searchHovered) palette.primaryText else palette.mutedText,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                "Cari lagu, artis, album...",
-                                color = palette.mutedText,
-                                fontSize = 12.sp
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 380.dp)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (searchHovered || isSearchFocused) palette.selectedBg else palette.surfaceBg)
+                            .border(
+                                width = 1.dp,
+                                color = if (isSearchFocused) palette.selectedBorder
+                                else if (searchHovered) palette.primaryText.copy(alpha = 0.45f)
+                                else palette.border,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .hoverable(searchInteraction)
+                            .padding(horizontal = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = if (isSearchFocused || searchHovered) palette.primaryText else palette.mutedText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    "Cari lagu, artis, album...",
+                                    color = palette.mutedText,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = {
+                                    searchQuery = it
+                                    if (activeTab != AppTab.LIBRARY && it.isNotBlank()) {
+                                        activeTab = AppTab.LIBRARY
+                                    }
+                                },
+                                singleLine = true,
+                                textStyle = LocalTextStyle.current.copy(
+                                    color = palette.primaryText,
+                                    fontSize = 12.sp
+                                ),
+                                cursorBrush = SolidColor(palette.primaryText),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { isSearchFocused = it.isFocused }
                             )
                         }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = {
-                                searchQuery = it
-                                if (activeTab != AppTab.LIBRARY && it.isNotBlank()) {
-                                    activeTab = AppTab.LIBRARY
-                                }
-                            },
-                            singleLine = true,
-                            textStyle = LocalTextStyle.current.copy(
-                                color = palette.primaryText,
-                                fontSize = 12.sp
-                            ),
-                            cursorBrush = SolidColor(palette.primaryText),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { isSearchFocused = it.isFocused }
-                        )
-                    }
-                    if (searchQuery.isNotEmpty()) {
-                        CapsuleIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "Hapus",
-                            palette = palette,
-                            size = 20.dp,
-                            iconSize = 14.dp,
-                            onClick = { searchQuery = "" }
-                        )
+                        if (searchQuery.isNotEmpty()) {
+                            CapsuleIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "Hapus",
+                                palette = palette,
+                                size = 20.dp,
+                                iconSize = 14.dp,
+                                onClick = { searchQuery = "" }
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.weight(1f))
-
+                // Grup pojok kanan selalu nempel di kanan
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.surfaceBg)
-                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                        .padding(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ModePill(
-                        label = "Glass",
-                        icon = Icons.Rounded.AutoAwesome,
-                        selected = isGlassMode,
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.surfaceBg)
+                            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                            .padding(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ModePill(
+                            label = "Glass",
+                            icon = Icons.Rounded.AutoAwesome,
+                            selected = isGlassMode,
+                            palette = palette,
+                            onClick = {
+                                isGlassMode = true
+                                prefs.putBoolean("glass_mode", true)
+                            }
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        ModePill(
+                            label = "OLED",
+                            icon = Icons.Rounded.DarkMode,
+                            selected = !isGlassMode,
+                            palette = palette,
+                            onClick = {
+                                isGlassMode = false
+                                prefs.putBoolean("glass_mode", false)
+                            }
+                        )
+                    }
+
+                    Spacer(Modifier.width(10.dp))
+
+                    TopIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh",
                         palette = palette,
-                        onClick = {
-                            isGlassMode = true
-                            prefs.putBoolean("glass_mode", true)
-                        }
+                        onClick = { reloadLibrary() }
                     )
-                    Spacer(Modifier.width(2.dp))
-                    ModePill(
-                        label = "OLED",
-                        icon = Icons.Rounded.DarkMode,
-                        selected = !isGlassMode,
+                    Spacer(Modifier.width(4.dp))
+                    TopIconButton(
+                        icon = Icons.Rounded.FolderOpen,
+                        contentDescription = "Pilih Folder",
                         palette = palette,
                         onClick = {
-                            isGlassMode = false
-                            prefs.putBoolean("glass_mode", false)
+                            chooseMusicFolder(musicFolder) { selected ->
+                                musicFolder = selected
+                                prefs.put("music_folder", selected.absolutePath)
+                            }
                         }
                     )
                 }
-
-                Spacer(Modifier.width(10.dp))
-
-                TopIconButton(
-                    icon = Icons.Rounded.Refresh,
-                    contentDescription = "Refresh",
-                    palette = palette,
-                    onClick = { reloadLibrary() }
-                )
-                Spacer(Modifier.width(4.dp))
-                TopIconButton(
-                    icon = Icons.Rounded.FolderOpen,
-                    contentDescription = "Pilih Folder",
-                    palette = palette,
-                    onClick = {
-                        chooseMusicFolder(musicFolder) { selected ->
-                            musicFolder = selected
-                            prefs.put("music_folder", selected.absolutePath)
-                        }
-                    }
-                )
             }
 
             HorizontalDivider(thickness = 1.dp, color = palette.border)
@@ -687,7 +718,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                 }
             }
 
-            // Floating Capsule Player Bar (tinggi lega biar Play/Pause nggak pernah nimpa garis musik)
+            // Floating Capsule Player Bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -701,7 +732,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     durationMs = effectiveDuration,
                     volume = volume,
                     isShuffle = isShuffle,
-                    isRepeat = isRepeat,
+                    repeatMode = repeatMode,
                     isLyricsOpen = activeTab == AppTab.LYRICS,
                     palette = palette,
                     onTogglePlayPause = {
@@ -714,7 +745,19 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     onPrevious = { playPrevious() },
                     onNext = { playNext(fromAutoEnd = false) },
                     onToggleShuffle = { isShuffle = !isShuffle },
-                    onToggleRepeat = { isRepeat = !isRepeat },
+                    onToggleRepeat = {
+                        repeatMode = when (repeatMode) {
+                            RepeatMode.OFF -> RepeatMode.ALL
+                            RepeatMode.ALL -> RepeatMode.ONE
+                            RepeatMode.ONE -> RepeatMode.OFF
+                        }
+                        val label = when (repeatMode) {
+                            RepeatMode.OFF -> "Ulang: Mati"
+                            RepeatMode.ALL -> "Ulang: Semua lagu"
+                            RepeatMode.ONE -> "Ulang: 1 lagu"
+                        }
+                        showStatus(label)
+                    },
                     onSeek = { audioPlayer.seekTo(it) },
                     onVolumeChange = {
                         audioPlayer.setVolume(it)
@@ -979,7 +1022,6 @@ private fun TopIconButton(
     }
 }
 
-// Semua tombol ikon kecil pake kotak rounded (bukan bulet) & tanpa titik di bawah ikon
 @Composable
 private fun CapsuleIconButton(
     icon: ImageVector,
@@ -1463,26 +1505,33 @@ private fun AboutView(
     palette: AppPalette,
     onOpenUrl: (String) -> Unit
 ) {
+    val hanifAvatar by produceState<ImageBitmap?>(null) {
+        value = withContext(Dispatchers.IO) { loadResourceBitmap("hanif") }
+    }
+    val abyyAvatar by produceState<ImageBitmap?>(null) {
+        value = withContext(Dispatchers.IO) { loadResourceBitmap("abyy") }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header identitas aplikasi
+        // Header identitas aplikasi tanpa badge versi putih
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(palette.surfaceBg)
                 .border(1.dp, palette.border, RoundedCornerShape(16.dp))
-                .padding(20.dp),
+                .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(58.dp)
+                    .size(54.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.accentBg),
                 contentAlignment = Alignment.Center
@@ -1491,33 +1540,18 @@ private fun AboutView(
                     Icons.Rounded.MusicNote,
                     contentDescription = null,
                     tint = palette.accentContent,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(28.dp)
                 )
             }
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = APP_NAME,
-                        color = palette.primaryText,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp
-                    )
-                    Text(
-                        text = "v$APP_VERSION • Desktop",
-                        color = palette.accentContent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(palette.accentBg)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                }
+                Text(
+                    text = APP_NAME,
+                    color = palette.primaryText,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Pemutar musik lokal offline yang ringan, minimalis, dan tanpa iklan — porting dari aplikasi Android ke Windows Desktop.",
@@ -1528,19 +1562,21 @@ private fun AboutView(
             }
         }
 
-        // Kredit Pembuat & Detail Aplikasi
+        // Kedua kartu dikunci tingginya sama persis pake IntrinsicSize.Min biar nggak ada ruang hitam kosong
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surfaceBg)
                     .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(16.dp)
             ) {
                 Text(
                     text = "KREDIT PEMBUAT",
@@ -1549,24 +1585,33 @@ private fun AboutView(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
                 )
-                CreditRow(
-                    icon = Icons.Rounded.Person,
-                    name = "Hanif (HanifSuamiRyoo)",
-                    role = "Kreator, Pengembang & Pemilik Proyek",
-                    palette = palette
-                )
-                HorizontalDivider(thickness = 1.dp, color = palette.border)
-                CreditRow(
-                    icon = Icons.Rounded.AutoAwesome,
-                    name = "Abyy",
-                    role = "Partner Ngoding, Porting & Desain UI",
-                    palette = palette
-                )
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    CreditRow(
+                        avatar = hanifAvatar,
+                        fallbackIcon = Icons.Rounded.Person,
+                        name = "Hanif",
+                        role = "Kreator, Pengembang & Pemilik Proyek",
+                        palette = palette
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = palette.border)
+                    CreditRow(
+                        avatar = abyyAvatar,
+                        fallbackIcon = Icons.Rounded.AutoAwesome,
+                        name = "Abyy",
+                        role = "Partner Ngoding, Porting & Desain UI",
+                        palette = palette
+                    )
+                }
             }
 
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surfaceBg)
                     .border(1.dp, palette.border, RoundedCornerShape(14.dp))
@@ -1674,7 +1719,8 @@ private fun AboutView(
 
 @Composable
 private fun CreditRow(
-    icon: ImageVector,
+    avatar: ImageBitmap?,
+    fallbackIcon: ImageVector,
     name: String,
     role: String,
     palette: AppPalette
@@ -1682,16 +1728,26 @@ private fun CreditRow(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(palette.selectedBg),
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.selectedBg)
+                .border(1.dp, palette.border, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(18.dp))
+            if (avatar != null) {
+                Image(
+                    bitmap = avatar,
+                    contentDescription = name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(fallbackIcon, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(22.dp))
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(name, color = palette.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(name, color = palette.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(role, color = palette.secondaryText, fontSize = 11.sp)
         }
     }
@@ -1718,7 +1774,7 @@ private fun FloatingCapsulePlayer(
     durationMs: Long,
     volume: Double,
     isShuffle: Boolean,
-    isRepeat: Boolean,
+    repeatMode: RepeatMode,
     isLyricsOpen: Boolean,
     palette: AppPalette,
     onTogglePlayPause: () -> Unit,
@@ -1872,10 +1928,14 @@ private fun FloatingCapsulePlayer(
                         onClick = onNext
                     )
                     CapsuleIconButton(
-                        icon = Icons.Rounded.Repeat,
-                        contentDescription = "Repeat",
+                        icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = when (repeatMode) {
+                            RepeatMode.OFF -> "Ulang: Mati"
+                            RepeatMode.ALL -> "Ulang: Semua lagu"
+                            RepeatMode.ONE -> "Ulang: 1 lagu"
+                        },
                         palette = palette,
-                        active = isRepeat,
+                        active = repeatMode != RepeatMode.OFF,
                         size = 30.dp,
                         iconSize = 17.dp,
                         onClick = onToggleRepeat
@@ -1921,7 +1981,7 @@ private fun FloatingCapsulePlayer(
                 }
             }
 
-            // Kanan: Tombol Lirik (kotak rounded) & Volume tipis
+            // Kanan: Tombol Lirik & Volume tipis
             Row(
                 modifier = Modifier.width(184.dp),
                 verticalAlignment = Alignment.CenterVertically,
