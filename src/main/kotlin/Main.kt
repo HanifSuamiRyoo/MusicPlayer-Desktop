@@ -1655,7 +1655,6 @@ private fun SidebarItem(
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
 
-    // Pake lerp ke palette yang lagi animasi -> nol kedip pas ganti OLED ↔ Glass
     val selectedProgress by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
@@ -2824,9 +2823,19 @@ private fun EditMetadataModal(
             Column(
                 modifier = Modifier
                     .animateEnterExit(
-                        enter = scaleIn(initialScale = 0.92f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f)) +
-                            slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 16 },
-                        exit = scaleOut(targetScale = 0.94f, animationSpec = tween(140, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(180)) +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 420f)
+                            ) +
+                            slideInVertically(
+                                animationSpec = tween(200, easing = FastOutSlowInEasing)
+                            ) { it / 16 },
+                        exit = fadeOut(tween(140)) +
+                            scaleOut(
+                                targetScale = 0.94f,
+                                animationSpec = tween<Float>(140, easing = FastOutSlowInEasing)
+                            )
                     )
                     .width(400.dp)
                     .clip(RoundedCornerShape(18.dp))
