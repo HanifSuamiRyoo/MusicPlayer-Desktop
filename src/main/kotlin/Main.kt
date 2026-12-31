@@ -64,6 +64,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
@@ -337,7 +339,6 @@ private fun boxBlurPass(src: IntArray, dst: IntArray, w: Int, h: Int, radius: In
     }
 }
 
-// Pre-blur cover sekali di belakang layar biar ganti tema Glass ↔ OLED mulus & enteng nol kedip
 private fun createBlurredBackdropFromImage(src: BufferedImage): ImageBitmap? {
     if (src.width <= 0 || src.height <= 0) return null
     return runCatching {
@@ -525,7 +526,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     val palette = rememberAnimatedPalette(isGlassMode)
     val glassAlpha by animateFloatAsState(
         targetValue = if (isGlassMode) 1f else 0f,
-        animationSpec = tween(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing)
     )
 
     val avatarSizeDp = 60.dp
@@ -545,7 +546,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     var refreshSpinTarget by remember { mutableStateOf(0f) }
     val refreshRotation by animateFloatAsState(
         targetValue = refreshSpinTarget,
-        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
     )
 
     var searchQuery by remember { mutableStateOf("") }
@@ -796,7 +797,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     val searchHovered by searchInteraction.collectIsHoveredAsState()
     val searchActiveProgress by animateFloatAsState(
         targetValue = if (isSearchFocused) 1f else if (searchHovered) 0.55f else 0f,
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
     )
     val searchBg = lerp(palette.surfaceBg, palette.selectedBg, searchActiveProgress.coerceIn(0f, 1f))
     val searchBorder = lerp(palette.border, palette.selectedBorder, searchActiveProgress.coerceIn(0f, 1f))
@@ -807,7 +808,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             .fillMaxSize()
             .background(palette.windowBg)
     ) {
-        // Layer ambient Glass selalu terpasang & cuma di-fade alpha -> nol kedip pas ganti OLED ↔ Glass
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -815,7 +815,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         ) {
             Crossfade(
                 targetState = activeBackdropBitmap,
-                animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+                animationSpec = tween<Float>(durationMillis = 480, easing = FastOutSlowInEasing)
             ) { backdrop ->
                 if (backdrop != null) {
                     Image(
@@ -859,7 +859,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Toolbar atas dengan animasi muncul-hilang halus
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -869,8 +868,10 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             ) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = activeTab == AppTab.LIBRARY,
-                    enter = fadeIn(tween(200)) + expandHorizontally(tween(220, easing = FastOutSlowInEasing)),
-                    exit = fadeOut(tween(140)) + shrinkHorizontally(tween(180, easing = FastOutSlowInEasing))
+                    enter = fadeIn(animationSpec = tween<Float>(200)) +
+                        expandHorizontally(animationSpec = tween<IntSize>(220, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(animationSpec = tween<Float>(140)) +
+                        shrinkHorizontally(animationSpec = tween<IntSize>(180, easing = FastOutSlowInEasing))
                 ) {
                     Row(
                         modifier = Modifier
@@ -914,8 +915,10 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         }
                         androidx.compose.animation.AnimatedVisibility(
                             visible = searchQuery.isNotEmpty(),
-                            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.7f, tween(140)),
-                            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.7f, tween(120))
+                            enter = fadeIn(animationSpec = tween<Float>(120)) +
+                                scaleIn(animationSpec = tween<Float>(140), initialScale = 0.7f),
+                            exit = fadeOut(animationSpec = tween<Float>(100)) +
+                                scaleOut(animationSpec = tween<Float>(120), targetScale = 0.7f)
                         ) {
                             CapsuleIconButton(
                                 icon = Icons.Rounded.Close,
@@ -945,8 +948,10 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = activeTab == AppTab.LIBRARY,
-                        enter = fadeIn(tween(200)) + expandHorizontally(tween(220, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(tween(140)) + shrinkHorizontally(tween(180, easing = FastOutSlowInEasing))
+                        enter = fadeIn(animationSpec = tween<Float>(200)) +
+                            expandHorizontally(animationSpec = tween<IntSize>(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(animationSpec = tween<Float>(140)) +
+                            shrinkHorizontally(animationSpec = tween<IntSize>(180, easing = FastOutSlowInEasing))
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Spacer(Modifier.width(10.dp))
@@ -1109,24 +1114,23 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         .background(palette.border)
                 )
 
-                // Area konten dengan animasi pindah halaman halus
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     AnimatedContent(
                         targetState = activeTab,
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
                             val forward = targetState.ordinal > initialState.ordinal
-                            (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                                slideInVertically(tween(260, easing = FastOutSlowInEasing)) {
+                            (fadeIn(animationSpec = tween<Float>(240, easing = FastOutSlowInEasing)) +
+                                slideInVertically(animationSpec = tween<IntOffset>(260, easing = FastOutSlowInEasing)) {
                                     if (forward) it / 18 else -it / 18
                                 } +
-                                scaleIn(initialScale = 0.985f, animationSpec = tween(240, easing = FastOutSlowInEasing)))
+                                scaleIn(animationSpec = tween<Float>(240, easing = FastOutSlowInEasing), initialScale = 0.985f))
                                 .togetherWith(
-                                    fadeOut(tween(140, easing = FastOutSlowInEasing)) +
-                                        slideOutVertically(tween(180, easing = FastOutSlowInEasing)) {
+                                    fadeOut(animationSpec = tween<Float>(140, easing = FastOutSlowInEasing)) +
+                                        slideOutVertically(animationSpec = tween<IntOffset>(180, easing = FastOutSlowInEasing)) {
                                             if (forward) -it / 24 else it / 24
                                         } +
-                                        scaleOut(targetScale = 0.985f, animationSpec = tween(140, easing = FastOutSlowInEasing))
+                                        scaleOut(animationSpec = tween<Float>(140, easing = FastOutSlowInEasing), targetScale = 0.985f)
                                 )
                                 .using(SizeTransform(clip = true))
                         }
@@ -1172,8 +1176,10 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = isStatusVisible && statusMessage != null,
-                        enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -it / 2 },
-                        exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 },
+                        enter = fadeIn(animationSpec = tween<Float>(180)) +
+                            slideInVertically(animationSpec = tween<IntOffset>(180)) { -it / 2 },
+                        exit = fadeOut(animationSpec = tween<Float>(180)) +
+                            slideOutVertically(animationSpec = tween<IntOffset>(180)) { -it / 2 },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .padding(top = 14.dp)
@@ -1250,7 +1256,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             }
         }
 
-        // Modal Edit Metadata in-window biar buka-tutup animasi lembut & nggak kedip popup baru
         EditMetadataModal(
             visible = editingTrack != null,
             track = lastDialogTrack,
@@ -1302,11 +1307,11 @@ private fun ThemeToggleSwitch(
     val pillGap = 2.dp
     val offsetX by animateDpAsState(
         targetValue = if (isGlassMode) 0.dp else pillWidth + pillGap,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
+        animationSpec = spring<Dp>(dampingRatio = 0.82f, stiffness = 420f)
     )
     val glassProgress by animateFloatAsState(
         targetValue = if (isGlassMode) 1f else 0f,
-        animationSpec = tween(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing)
     )
 
     val glassInteraction = remember { MutableInteractionSource() }
@@ -1396,11 +1401,11 @@ private fun ThinSlider(
 
     val trackHeight by animateDpAsState(
         targetValue = if (isHovered || isDragging) 5.dp else 3.dp,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+        animationSpec = tween<Dp>(durationMillis = 120, easing = FastOutSlowInEasing)
     )
     val thumbSize by animateDpAsState(
         targetValue = if (isHovered || isDragging) 13.dp else 9.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
+        animationSpec = spring<Dp>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
     )
 
     BoxWithConstraints(
@@ -1488,11 +1493,11 @@ private fun PillTextButton(
 
     val hoverProgress by animateFloatAsState(
         targetValue = if (hovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
     )
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
+        animationSpec = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
     )
 
     val bg = lerp(palette.selectedBg, palette.accentBg, hoverProgress.coerceIn(0f, 1f))
@@ -1543,11 +1548,11 @@ private fun TopIconButton(
 
     val hoverProgress by animateFloatAsState(
         targetValue = if (hovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
     )
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium)
+        animationSpec = spring<Float>(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium)
     )
 
     val bg = lerp(palette.surfaceBg, palette.hoverBg, hoverProgress.coerceIn(0f, 1f))
@@ -1595,15 +1600,15 @@ private fun CapsuleIconButton(
 
     val hoverProgress by animateFloatAsState(
         targetValue = if (hovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
     )
     val activeProgress by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
     )
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
+        animationSpec = spring<Float>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
     )
 
     val baseBg = lerp(Color.Transparent, palette.accentBg.copy(alpha = 0.22f), activeProgress.coerceIn(0f, 1f))
@@ -1634,8 +1639,12 @@ private fun CapsuleIconButton(
         AnimatedContent(
             targetState = icon,
             transitionSpec = {
-                (fadeIn(tween(130)) + scaleIn(initialScale = 0.74f, tween(150)))
-                    .togetherWith(fadeOut(tween(100)) + scaleOut(targetScale = 0.74f, tween(100)))
+                (fadeIn(animationSpec = tween<Float>(130)) +
+                    scaleIn(animationSpec = tween<Float>(150), initialScale = 0.74f))
+                    .togetherWith(
+                        fadeOut(animationSpec = tween<Float>(100)) +
+                            scaleOut(animationSpec = tween<Float>(100), targetScale = 0.74f)
+                    )
             }
         ) { targetIcon ->
             Icon(targetIcon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
@@ -1657,19 +1666,19 @@ private fun SidebarItem(
 
     val selectedProgress by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
     )
     val hoverProgress by animateFloatAsState(
         targetValue = if (hovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
     )
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
+        animationSpec = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
     )
     val indicatorHeight by animateDpAsState(
         targetValue = if (selected) 16.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
+        animationSpec = spring<Dp>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
     )
 
     val hoverOnly = (hoverProgress * (1f - selectedProgress)).coerceIn(0f, 1f)
@@ -1733,7 +1742,7 @@ private fun PlayingEqPulse(tint: Color) {
         initialValue = 0.65f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            animation = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing),
             repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
         )
     )
@@ -1892,19 +1901,19 @@ private fun TrackRow(
 
     val selectedProgress by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
     )
     val hoverProgress by animateFloatAsState(
         targetValue = if (hovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
     )
     val editAlpha by animateFloatAsState(
         targetValue = if (hovered || isSelected) 1f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
     )
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+        animationSpec = spring<Float>(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
     )
 
     val hoverOnly = (hoverProgress * (1f - selectedProgress)).coerceIn(0f, 1f)
@@ -2081,7 +2090,7 @@ private fun LyricsView(
             ) {
                 Crossfade(
                     targetState = coverBitmap,
-                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                    animationSpec = tween<Float>(durationMillis = 360, easing = FastOutSlowInEasing)
                 ) { bitmap ->
                     if (bitmap != null) {
                         Image(
@@ -2107,7 +2116,8 @@ private fun LyricsView(
             AnimatedContent(
                 targetState = Triple(track?.file?.absolutePath, track?.title, track?.artist),
                 transitionSpec = {
-                    fadeIn(tween(220)) togetherWith fadeOut(tween(140))
+                    fadeIn(animationSpec = tween<Float>(220)) togetherWith
+                        fadeOut(animationSpec = tween<Float>(140))
                 }
             ) { (_, title, artist) ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2163,11 +2173,11 @@ private fun LyricsView(
 
                         val activeProgress by animateFloatAsState(
                             targetValue = if (isActive) 1f else 0f,
-                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                            animationSpec = tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
                         )
                         val hoverProgress by animateFloatAsState(
                             targetValue = if (hovered) 1f else 0f,
-                            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                            animationSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
                         )
                         val lineScale by animateFloatAsState(
                             targetValue = when {
@@ -2175,7 +2185,7 @@ private fun LyricsView(
                                 hovered -> 1.02f
                                 else -> 1f
                             },
-                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                            animationSpec = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
                         )
 
                         val color = lerp(
@@ -2195,7 +2205,7 @@ private fun LyricsView(
                         }
                         val animatedAlpha by animateFloatAsState(
                             targetValue = lineAlpha,
-                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                            animationSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
                         )
 
                         Text(
@@ -2530,11 +2540,11 @@ private fun FloatingCapsulePlayer(
     val playPressed by playInteraction.collectIsPressedAsState()
     val playHoverProgress by animateFloatAsState(
         targetValue = if (playHovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
     )
     val playScale by animateFloatAsState(
         targetValue = if (playPressed) 0.88f else if (playHovered) 1.06f else 1f,
-        animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium)
+        animationSpec = spring<Float>(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium)
     )
     val playBg = lerp(palette.accentBg, Color(0xFFDEDEE8), playHoverProgress.coerceIn(0f, 1f))
 
@@ -2562,7 +2572,7 @@ private fun FloatingCapsulePlayer(
                 ) {
                     Crossfade(
                         targetState = coverBitmap,
-                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                        animationSpec = tween<Float>(durationMillis = 320, easing = FastOutSlowInEasing)
                     ) { bitmap ->
                         if (bitmap != null) {
                             Image(
@@ -2589,8 +2599,12 @@ private fun FloatingCapsulePlayer(
                     targetState = Triple(track?.file?.absolutePath, track?.title, track?.artist),
                     modifier = Modifier.weight(1f),
                     transitionSpec = {
-                        (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 5 })
-                            .togetherWith(fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 5 })
+                        (fadeIn(animationSpec = tween<Float>(200)) +
+                            slideInVertically(animationSpec = tween<IntOffset>(200)) { it / 5 })
+                            .togetherWith(
+                                fadeOut(animationSpec = tween<Float>(130)) +
+                                    slideOutVertically(animationSpec = tween<IntOffset>(130)) { -it / 5 }
+                            )
                     }
                 ) { (_, title, artist) ->
                     Column {
@@ -2670,8 +2684,12 @@ private fun FloatingCapsulePlayer(
                         AnimatedContent(
                             targetState = isPlaying,
                             transitionSpec = {
-                                (fadeIn(tween(140)) + scaleIn(initialScale = 0.7f, tween(160)))
-                                    .togetherWith(fadeOut(tween(100)) + scaleOut(targetScale = 0.7f, tween(100)))
+                                (fadeIn(animationSpec = tween<Float>(140)) +
+                                    scaleIn(animationSpec = tween<Float>(160), initialScale = 0.7f))
+                                    .togetherWith(
+                                        fadeOut(animationSpec = tween<Float>(100)) +
+                                            scaleOut(animationSpec = tween<Float>(100), targetScale = 0.7f)
+                                    )
                             }
                         ) { playing ->
                             Icon(
@@ -2791,8 +2809,8 @@ private fun EditMetadataModal(
 ) {
     androidx.compose.animation.AnimatedVisibility(
         visible = visible && track != null,
-        enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
-        exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+        enter = fadeIn(animationSpec = tween<Float>(180, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween<Float>(160, easing = FastOutSlowInEasing))
     ) {
         val current = track ?: return@AnimatedVisibility
         var title by remember(current) { mutableStateOf(current.title) }
@@ -2823,18 +2841,18 @@ private fun EditMetadataModal(
             Column(
                 modifier = Modifier
                     .animateEnterExit(
-                        enter = fadeIn(tween(180)) +
+                        enter = fadeIn(animationSpec = tween<Float>(180)) +
                             scaleIn(
-                                initialScale = 0.92f,
-                                animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 420f)
+                                animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 420f),
+                                initialScale = 0.92f
                             ) +
                             slideInVertically(
-                                animationSpec = tween(200, easing = FastOutSlowInEasing)
+                                animationSpec = tween<IntOffset>(200, easing = FastOutSlowInEasing)
                             ) { it / 16 },
-                        exit = fadeOut(tween(140)) +
+                        exit = fadeOut(animationSpec = tween<Float>(140)) +
                             scaleOut(
-                                targetScale = 0.94f,
-                                animationSpec = tween<Float>(140, easing = FastOutSlowInEasing)
+                                animationSpec = tween<Float>(140, easing = FastOutSlowInEasing),
+                                targetScale = 0.94f
                             )
                     )
                     .width(400.dp)
@@ -2915,11 +2933,11 @@ private fun DialogButton(
 
     val hoverProgress by animateFloatAsState(
         targetValue = if (hovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+        animationSpec = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
     )
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
+        animationSpec = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
     )
 
     val bg = if (isPrimary) {
