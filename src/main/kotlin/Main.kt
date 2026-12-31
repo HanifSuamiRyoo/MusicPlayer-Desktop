@@ -796,7 +796,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         )
                     }
 
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = isStatusVisible && statusMessage != null,
                         enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -it / 2 },
                         exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 },
