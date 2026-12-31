@@ -1,0 +1,37 @@
+name: Build Windows Desktop App
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Portable Windows Exe
+        run: gradle createDistributable --no-daemon
+
+      - name: Zip Portable App
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "build/compose/binaries/main/app/MusicPlayerDesktop/*" -DestinationPath "MusicPlayerDesktop-Windows-Portable.zip"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicPlayerDesktop-Windows
+          path: MusicPlayerDesktop-Windows-Portable.zip
