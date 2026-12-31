@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -71,8 +72,10 @@ import javax.imageio.ImageIO
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
 import javax.swing.UIManager
+import kotlin.math.ceil
 
 private val prefs: Preferences = Preferences.userRoot().node("music_player_desktop")
+private val rawAvatarCache = mutableMapOf<String, BufferedImage?>()
 private val avatarCache = mutableMapOf<String, ImageBitmap?>()
 
 private const val APP_NAME = "Pemutar Musik"
@@ -154,62 +157,153 @@ private fun decodeCoverBitmap(bytes: ByteArray?): ImageBitmap? {
     }.getOrNull()
 }
 
-private fun scaleDownSharp(src: BufferedImage, targetSize: Int): BufferedImage {
-    val size = minOf(src.width, src.height)
-    if (size <= 0) return src
-    val x = (src.width - size) / 2
-    val y = (src.height - size) / 2
-
-    var current = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { img ->
-        val g = img.createGraphics()
+private fun areaAverageDownscale(src: BufferedImage, dstW: Int, dstH: Int): BufferedImage {
+    val srcW = src.width
+    val srcH = src.height
+    if (srcW == dstW && srcH == dstH) return src
+    if (srcW <= dstW && srcH <= dstH) {
+        val out = BufferedImage(dstW, dstH, BufferedImage.TYPE_INT_ARGB)
+        val g = out.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
         g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g.drawImage(src, 0, 0, size, size, x, y, x + size, y + size, null)
+        g.drawImage(src, 0, 0, dstW, dstH, null)
         g.dispose()
+        return out
     }
 
-    if (current.width <= targetSize) return current
+    val srcPixels = IntArray(srcW * srcH)
+    src.getRGB(0, 0, srcW, srcH, srcPixels, 0, srcW)
+    val dstPixels = IntArray(dstW * dstH)
 
-    var w = current.width
-    while (w > targetSize) {
-        val nextW = (w / 2).coerceAtLeast(targetSize)
-        val tmp = BufferedImage(nextW, nextW, BufferedImage.TYPE_INT_ARGB)
-        val g = tmp.createGraphics()
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
-        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g.drawImage(current, 0, 0, nextW, nextW, null)
-        g.dispose()
-        current = tmp
-        w = nextW
+    val scaleX = srcW.toDouble() / dstW
+    val scaleY = srcH.toDouble() / dstH
+
+    for (dy in 0 until dstH) {
+        val y0 = dy * scaleY
+        val y1 = (dy + 1) * scaleY
+        val syStart = y0.toInt().coerceIn(0, srcH - 1)
+        val syEnd = ceil(y1).toInt().coerceIn(syStart + 1, srcH)
+
+        for (dx in 0 until dstW) {
+            val x0 = dx * scaleX
+            val x1 = (dx + 1) * scaleX
+            val sxStart = x0.toInt().coerceIn(0, srcW - 1)
+            val sxEnd = ceil(x1).toInt().coerceIn(sxStart + 1, srcW)
+
+            var rSum = 0.0
+            var gSum = 0.0
+            var bSum = 0.0
+            var aSum = 0.0
+            var wSum = 0.0
+
+            for (sy in syStart until syEnd) {
+                val wy = (minOf(sy + 1.0, y1) - maxOf(sy.toDouble(), y0)).coerceAtLeast(0.0)
+                if (wy == 0.0) continue
+                val rowOffset = sy * srcW
+                for (sx in sxStart until sxEnd) {
+                    val wx = (minOf(sx + 1.0, x1) - maxOf(sx.toDouble(), x0)).coerceAtLeast(0.0)
+                    val w = wx * wy
+                    if (w == 0.0) continue
+                    val argb = srcPixels[rowOffset + sx]
+                    aSum += ((argb ushr 24) and 0xFF) * w
+                    rSum += ((argb ushr 16) and 0xFF) * w
+                    gSum += ((argb ushr 8) and 0xFF) * w
+                    bSum += (argb and 0xFF) * w
+                    wSum += w
+                }
+            }
+
+            if (wSum > 0.0) {
+                val a = (aSum / wSum).toInt().coerceIn(0, 255)
+                val r = (rSum / wSum).toInt().coerceIn(0, 255)
+                val g = (gSum / wSum).toInt().coerceIn(0, 255)
+                val b = (bSum / wSum).toInt().coerceIn(0, 255)
+                dstPixels[dy * dstW + dx] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
     }
-    return current
+
+    val out = BufferedImage(dstW, dstH, BufferedImage.TYPE_INT_ARGB)
+    out.setRGB(0, 0, dstW, dstH, dstPixels, 0, dstW)
+    return out
 }
 
-private fun loadResourceBitmap(baseName: String): ImageBitmap? {
-    if (avatarCache.containsKey(baseName)) return avatarCache[baseName]
+private fun applyMildSharpen(src: BufferedImage, amount: Float = 0.28f): BufferedImage {
+    val w = src.width
+    val h = src.height
+    if (w < 3 || h < 3) return src
+    val input = IntArray(w * h)
+    src.getRGB(0, 0, w, h, input, 0, w)
+    val output = input.copyOf()
+    val center = 1f + 4f * amount
+    val side = -amount
+
+    for (y in 1 until h - 1) {
+        for (x in 1 until w - 1) {
+            val c = input[y * w + x]
+            val n = input[(y - 1) * w + x]
+            val s = input[(y + 1) * w + x]
+            val l = input[y * w + (x - 1)]
+            val r = input[y * w + (x + 1)]
+            val a = (c ushr 24) and 0xFF
+            val red = (center * ((c ushr 16) and 0xFF) +
+                side * (((n ushr 16) and 0xFF) + ((s ushr 16) and 0xFF) + ((l ushr 16) and 0xFF) + ((r ushr 16) and 0xFF))).toInt().coerceIn(0, 255)
+            val grn = (center * ((c ushr 8) and 0xFF) +
+                side * (((n ushr 8) and 0xFF) + ((s ushr 8) and 0xFF) + ((l ushr 8) and 0xFF) + ((r ushr 8) and 0xFF))).toInt().coerceIn(0, 255)
+            val blu = (center * (c and 0xFF) +
+                side * ((n and 0xFF) + (s and 0xFF) + (l and 0xFF) + (r and 0xFF))).toInt().coerceIn(0, 255)
+            output[y * w + x] = (a shl 24) or (red shl 16) or (grn shl 8) or blu
+        }
+    }
+
+    val out = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+    out.setRGB(0, 0, w, h, output, 0, w)
+    return out
+}
+
+private fun loadRawResourceImage(baseName: String): BufferedImage? {
+    if (rawAvatarCache.containsKey(baseName)) return rawAvatarCache[baseName]
     val loader = Thread.currentThread().contextClassLoader
-    var loaded: ImageBitmap? = null
+    var loaded: BufferedImage? = null
     if (loader != null) {
         val extensions = listOf("png", "jpg", "jpeg", "PNG", "JPG", "JPEG")
         for (ext in extensions) {
             val stream = loader.getResourceAsStream("$baseName.$ext") ?: continue
-            val bitmap = runCatching {
-                stream.use { input ->
-                    ImageIO.read(input)?.let { raw ->
-                        scaleDownSharp(raw, 200).toComposeImageBitmap()
-                    }
-                }
+            val img = runCatching {
+                stream.use { input -> ImageIO.read(input) }
             }.getOrNull()
-            if (bitmap != null) {
-                loaded = bitmap
+            if (img != null) {
+                loaded = img
                 break
             }
         }
     }
-    avatarCache[baseName] = loaded
+    rawAvatarCache[baseName] = loaded
     return loaded
+}
+
+private fun loadResourceBitmap(baseName: String, targetPx: Int): ImageBitmap? {
+    val safePx = targetPx.coerceAtLeast(32)
+    val key = "$baseName@$safePx"
+    if (avatarCache.containsKey(key)) return avatarCache[key]
+
+    val raw = loadRawResourceImage(baseName)
+    val bitmap = raw?.let { src ->
+        val size = minOf(src.width, src.height)
+        val x = (src.width - size) / 2
+        val y = (src.height - size) / 2
+        val square = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { img ->
+            val g = img.createGraphics()
+            g.drawImage(src, 0, 0, size, size, x, y, x + size, y + size, null)
+            g.dispose()
+        }
+        val downscaled = areaAverageDownscale(square, safePx, safePx)
+        val sharpened = if (size > safePx) applyMildSharpen(downscaled, 0.28f) else downscaled
+        sharpened.toComposeImageBitmap()
+    }
+    avatarCache[key] = bitmap
+    return bitmap
 }
 
 private fun openExternalUrl(url: String, onError: (String) -> Unit) {
@@ -295,9 +389,11 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     var isGlassMode by remember { mutableStateOf(prefs.getBoolean("glass_mode", true)) }
     val palette = remember(isGlassMode) { buildPalette(isGlassMode) }
 
-    // Preload foto sekali pas awal buka aplikasi biar langsung muncul tanpa loading/kedip
-    val hanifAvatar = remember { loadResourceBitmap("hanif") }
-    val abyyAvatar = remember { loadResourceBitmap("abyy") }
+    // Preload foto sesuai pixel asli layar (1:1) biar tajem banget & langsung nongol tanpa kedip
+    val avatarSizeDp = 60.dp
+    val avatarPx = with(LocalDensity.current) { avatarSizeDp.roundToPx() }
+    val hanifAvatar = remember(avatarPx) { loadResourceBitmap("hanif", avatarPx) }
+    val abyyAvatar = remember(avatarPx) { loadResourceBitmap("abyy", avatarPx) }
 
     var musicFolder by remember {
         val savedPath = prefs.get("music_folder", null)
@@ -702,12 +798,12 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         .width(214.dp)
                         .fillMaxHeight()
                         .background(palette.sidebarBg)
-                        .padding(horizontal = 12.dp, vertical = 16.dp)
+                        .padding(horizontal = 12.dp, vertical = 14.dp)
                 ) {
                     Text(
                         text = APP_NAME,
                         color = palette.primaryText,
-                        fontSize = 19.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp,
                         modifier = Modifier.padding(horizontal = 10.dp)
@@ -716,56 +812,64 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         text = "Desktop Edition • v$APP_VERSION",
                         color = palette.mutedText,
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 1.dp)
                     )
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(12.dp))
 
-                    Text(
-                        text = "PUSTAKA",
-                        color = palette.mutedText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    // Area menu bisa scroll otomatis biar tombol Ganti Folder di bawah nggak pernah kejepit
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = "PUSTAKA",
+                            color = palette.mutedText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
 
-                    SidebarItem(
-                        icon = Icons.Rounded.LibraryMusic,
-                        label = "Semua Lagu",
-                        selected = activeTab == AppTab.LIBRARY,
-                        palette = palette,
-                        onClick = { activeTab = AppTab.LIBRARY }
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    SidebarItem(
-                        icon = Icons.Rounded.Lyrics,
-                        label = "Lirik",
-                        selected = activeTab == AppTab.LYRICS,
-                        palette = palette,
-                        onClick = { activeTab = AppTab.LYRICS }
-                    )
+                        SidebarItem(
+                            icon = Icons.Rounded.LibraryMusic,
+                            label = "Semua Lagu",
+                            selected = activeTab == AppTab.LIBRARY,
+                            palette = palette,
+                            onClick = { activeTab = AppTab.LIBRARY }
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        SidebarItem(
+                            icon = Icons.Rounded.Lyrics,
+                            label = "Lirik",
+                            selected = activeTab == AppTab.LYRICS,
+                            palette = palette,
+                            onClick = { activeTab = AppTab.LYRICS }
+                        )
 
-                    Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
 
-                    Text(
-                        text = "INFO",
-                        color = palette.mutedText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                        Text(
+                            text = "INFO",
+                            color = palette.mutedText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
 
-                    SidebarItem(
-                        icon = Icons.Rounded.Info,
-                        label = "Tentang & Kredit",
-                        selected = activeTab == AppTab.ABOUT,
-                        palette = palette,
-                        onClick = { activeTab = AppTab.ABOUT }
-                    )
+                        SidebarItem(
+                            icon = Icons.Rounded.Info,
+                            label = "Tentang & Kredit",
+                            selected = activeTab == AppTab.ABOUT,
+                            palette = palette,
+                            onClick = { activeTab = AppTab.ABOUT }
+                        )
+                    }
 
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(8.dp))
 
                     Column(
                         modifier = Modifier
@@ -773,26 +877,35 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             .clip(RoundedCornerShape(12.dp))
                             .background(palette.surfaceBg)
                             .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                            .padding(12.dp)
+                            .padding(10.dp)
                     ) {
-                        Text(
-                            text = musicFolder.name.ifBlank { "Music" },
-                            color = palette.primaryText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (isScanning) "Memindai..." else "${tracks.size} lagu",
-                            color = palette.secondaryText,
-                            fontSize = 11.sp
-                        )
-                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = musicFolder.name.ifBlank { "Music" },
+                                color = palette.primaryText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 6.dp)
+                            )
+                            Text(
+                                text = if (isScanning) "..." else "${tracks.size} lagu",
+                                color = palette.secondaryText,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
                         PillTextButton(
                             label = "Ganti Folder",
                             palette = palette,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
                             onClick = {
                                 chooseMusicFolder(musicFolder) { selected ->
                                     musicFolder = selected
@@ -842,6 +955,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             palette = palette,
                             hanifAvatar = hanifAvatar,
                             abyyAvatar = abyyAvatar,
+                            avatarSize = avatarSizeDp,
                             onOpenUrl = { url ->
                                 openExternalUrl(url) { err -> showStatus(err) }
                             }
@@ -1091,7 +1205,7 @@ private fun PillTextButton(
             .border(1.dp, if (hovered) palette.accentBg else palette.selectedBorder, RoundedCornerShape(8.dp))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1099,7 +1213,14 @@ private fun PillTextButton(
             Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -1255,7 +1376,7 @@ private fun SidebarItem(
             .border(1.dp, borderColor, RoundedCornerShape(10.dp))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -1272,7 +1393,9 @@ private fun SidebarItem(
             text = label,
             color = fg,
             fontSize = 13.sp,
-            fontWeight = if (selected || hovered) FontWeight.SemiBold else FontWeight.Normal
+            fontWeight = if (selected || hovered) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -1452,7 +1575,7 @@ private fun TrackRow(
                     bitmap = cover!!,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.High,
+                    filterQuality = FilterQuality.Medium,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -1580,7 +1703,7 @@ private fun LyricsView(
                         bitmap = coverBitmap,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        filterQuality = FilterQuality.High,
+                        filterQuality = FilterQuality.Medium,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -1681,6 +1804,7 @@ private fun AboutView(
     palette: AppPalette,
     hanifAvatar: ImageBitmap?,
     abyyAvatar: ImageBitmap?,
+    avatarSize: Dp,
     onOpenUrl: (String) -> Unit
 ) {
     Column(
@@ -1754,16 +1878,17 @@ private fun AboutView(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.SpaceEvenly
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CreditRow(
                         avatar = hanifAvatar,
                         fallbackIcon = Icons.Rounded.Person,
                         name = "Hanif",
                         role = "Kreator, Pengembang & Pemilik Proyek",
+                        avatarSize = avatarSize,
                         palette = palette
                     )
                     HorizontalDivider(thickness = 1.dp, color = palette.border)
@@ -1772,6 +1897,7 @@ private fun AboutView(
                         fallbackIcon = Icons.Rounded.AutoAwesome,
                         name = "Abyy",
                         role = "Partner Ngoding, Porting & Desain UI",
+                        avatarSize = avatarSize,
                         palette = palette
                     )
                 }
@@ -1784,8 +1910,7 @@ private fun AboutView(
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surfaceBg)
                     .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(16.dp)
             ) {
                 Text(
                     text = "DETAIL APLIKASI",
@@ -1794,11 +1919,17 @@ private fun AboutView(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
                 )
-                InfoRow(label = "Versi", value = "$APP_VERSION (Portable)", palette = palette)
-                InfoRow(label = "Platform", value = "Windows Desktop (JVM 21)", palette = palette)
-                InfoRow(label = "Format Audio", value = "MP3, M4A, WAV + Lirik .LRC", palette = palette)
-                InfoRow(label = "Mode Tampilan", value = "Glass Blur & OLED Solid", palette = palette)
-                InfoRow(label = "Distribusi", value = "Gratis, Offline & Tanpa Iklan", palette = palette)
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    InfoRow(label = "Versi", value = "$APP_VERSION (Portable)", palette = palette)
+                    InfoRow(label = "Platform", value = "Windows Desktop (JVM 21)", palette = palette)
+                    InfoRow(label = "Format Audio", value = "MP3, M4A, WAV + Lirik .LRC", palette = palette)
+                    InfoRow(label = "Mode Tampilan", value = "Glass Blur & OLED Solid", palette = palette)
+                    InfoRow(label = "Distribusi", value = "Gratis, Offline & Tanpa Iklan", palette = palette)
+                }
             }
         }
 
@@ -1890,15 +2021,16 @@ private fun CreditRow(
     fallbackIcon: ImageVector,
     name: String,
     role: String,
+    avatarSize: Dp,
     palette: AppPalette
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .size(avatarSize)
+                .clip(RoundedCornerShape(14.dp))
                 .background(palette.selectedBg)
-                .border(1.dp, palette.border, RoundedCornerShape(13.dp)),
+                .border(1.dp, palette.border, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             if (avatar != null) {
@@ -1906,11 +2038,11 @@ private fun CreditRow(
                     bitmap = avatar,
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.High,
+                    filterQuality = FilterQuality.Medium,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(fallbackIcon, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(24.dp))
+                Icon(fallbackIcon, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(26.dp))
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -1997,7 +2129,7 @@ private fun FloatingCapsulePlayer(
                             bitmap = coverBitmap,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            filterQuality = FilterQuality.High,
+                            filterQuality = FilterQuality.Medium,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
