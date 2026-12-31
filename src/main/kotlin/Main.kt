@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -38,6 +40,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
@@ -49,8 +52,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.awt.Desktop
+import java.awt.Dimension
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.net.URI
 import java.util.prefs.Preferences
 import javax.imageio.ImageIO
 import javax.swing.JFileChooser
@@ -59,9 +65,17 @@ import javax.swing.UIManager
 
 private val prefs: Preferences = Preferences.userRoot().node("music_player_desktop")
 
+private const val APP_NAME = "Pemutar Musik"
+private const val APP_VERSION = "1.0.0"
+private const val URL_TRAKTEER = "https://trakteer.id/wtfjjdzewsmgrjlquktv"
+private const val URL_GITHUB_DESKTOP = "https://github.com/HanifSuamiRyoo/MusicPlayer-Desktop"
+private const val URL_GITHUB_ANDROID = "https://github.com/HanifSuamiRyoo/pemutar-musik"
+private const val URL_GITHUB_ISSUES = "https://github.com/HanifSuamiRyoo/MusicPlayer-Desktop/issues/new"
+
 private enum class AppTab {
     LIBRARY,
-    LYRICS
+    LYRICS,
+    ABOUT
 }
 
 private data class AppPalette(
@@ -86,11 +100,11 @@ private fun buildPalette(isGlass: Boolean): AppPalette = if (isGlass) {
         isGlass = true,
         windowBg = Color(0xFF0E0E13),
         sidebarBg = Color(0x99161620),
-        capsuleBg = Color(0xD81D1D26),
+        capsuleBg = Color(0xDA1D1D26),
         surfaceBg = Color(0xFF20202A),
-        hoverBg = Color(0x42FFFFFF),
-        selectedBg = Color(0x36FFFFFF),
-        selectedBorder = Color(0x70FFFFFF),
+        hoverBg = Color(0x45FFFFFF),
+        selectedBg = Color(0x38FFFFFF),
+        selectedBorder = Color(0x75FFFFFF),
         border = Color(0x33FFFFFF),
         primaryText = Color(0xFFFFFFFF),
         secondaryText = Color(0xFFD2D2DC),
@@ -105,9 +119,9 @@ private fun buildPalette(isGlass: Boolean): AppPalette = if (isGlass) {
         sidebarBg = Color(0xFF09090C),
         capsuleBg = Color(0xFF121216),
         surfaceBg = Color(0xFF1A1A20),
-        hoverBg = Color(0xFF32323C),
-        selectedBg = Color(0xFF282832),
-        selectedBorder = Color(0xFF60606E),
+        hoverBg = Color(0xFF34343F),
+        selectedBg = Color(0xFF292934),
+        selectedBorder = Color(0xFF6A6A7A),
         border = Color(0xFF2E2E38),
         primaryText = Color(0xFFFFFFFF),
         secondaryText = Color(0xFFC8C8D2),
@@ -122,6 +136,18 @@ private fun decodeCoverBitmap(bytes: ByteArray?): ImageBitmap? {
     return runCatching {
         ImageIO.read(ByteArrayInputStream(bytes))?.toComposeImageBitmap()
     }.getOrNull()
+}
+
+private fun openExternalUrl(url: String, onError: (String) -> Unit) {
+    runCatching {
+        if (Desktop.isDesktopSupported()) {
+            Desktop.getDesktop().browse(URI(url))
+        } else {
+            onError("Browser nggak kebuka otomatis")
+        }
+    }.onFailure {
+        onError("Gagal buka tautan")
+    }
 }
 
 private fun chooseMusicFolder(initial: File, onSelected: (File) -> Unit) {
@@ -150,7 +176,7 @@ fun main() {
     application {
         val windowState = rememberWindowState(
             width = 1040.dp,
-            height = 680.dp,
+            height = 650.dp,
             position = WindowPosition(Alignment.Center)
         )
 
@@ -163,11 +189,15 @@ fun main() {
         Window(
             onCloseRequest = closeApp,
             state = windowState,
-            title = "Music Player",
+            title = "$APP_NAME v$APP_VERSION",
             undecorated = false,
             transparent = false,
             resizable = true
         ) {
+            LaunchedEffect(Unit) {
+                window.minimumSize = Dimension(880, 560)
+            }
+
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     background = Color.Black,
@@ -329,7 +359,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             .fillMaxSize()
             .background(palette.windowBg)
     ) {
-        // Latar blur album pas mode Glass aktif
         if (palette.isGlass) {
             if (activeCoverBitmap != null) {
                 Image(
@@ -358,7 +387,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Toolbar atas (di bawah title bar Windows bawaan)
+            // Toolbar atas di bawah title bar Windows bawaan
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -366,7 +395,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Kolom pencarian dengan highlight jelas saat hover/fokus
                 Row(
                     modifier = Modifier
                         .widthIn(min = 240.dp, max = 400.dp)
@@ -404,7 +432,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             value = searchQuery,
                             onValueChange = {
                                 searchQuery = it
-                                if (activeTab == AppTab.LYRICS && it.isNotBlank()) {
+                                if (activeTab != AppTab.LIBRARY && it.isNotBlank()) {
                                     activeTab = AppTab.LIBRARY
                                 }
                             },
@@ -433,7 +461,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
                 Spacer(Modifier.weight(1f))
 
-                // Toggle Glass / OLED
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -491,7 +518,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
             // Area tengah: Sidebar + Konten Utama
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                // Sidebar kiri
                 Column(
                     modifier = Modifier
                         .width(214.dp)
@@ -500,21 +526,21 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         .padding(horizontal = 12.dp, vertical = 16.dp)
                 ) {
                     Text(
-                        text = "Music",
+                        text = APP_NAME,
                         color = palette.primaryText,
-                        fontSize = 20.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp,
                         modifier = Modifier.padding(horizontal = 10.dp)
                     )
                     Text(
-                        text = "Desktop Edition",
+                        text = "Desktop Edition • v$APP_VERSION",
                         color = palette.mutedText,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                     )
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(18.dp))
 
                     Text(
                         text = "PUSTAKA",
@@ -541,9 +567,27 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         onClick = { activeTab = AppTab.LYRICS }
                     )
 
+                    Spacer(Modifier.height(14.dp))
+
+                    Text(
+                        text = "INFO",
+                        color = palette.mutedText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+
+                    SidebarItem(
+                        icon = Icons.Rounded.Info,
+                        label = "Tentang & Kredit",
+                        selected = activeTab == AppTab.ABOUT,
+                        palette = palette,
+                        onClick = { activeTab = AppTab.ABOUT }
+                    )
+
                     Spacer(Modifier.weight(1f))
 
-                    // Info folder aktif
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -587,7 +631,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         .background(palette.border)
                 )
 
-                // Konten kanan
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     when (activeTab) {
                         AppTab.LIBRARY -> LibraryView(
@@ -614,6 +657,13 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             palette = palette,
                             onSeek = { audioPlayer.seekTo(it) }
                         )
+
+                        AppTab.ABOUT -> AboutView(
+                            palette = palette,
+                            onOpenUrl = { url ->
+                                openExternalUrl(url) { err -> showStatus(err) }
+                            }
+                        )
                     }
 
                     if (statusMessage != null) {
@@ -637,7 +687,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                 }
             }
 
-            // Floating Capsule Player Bar
+            // Floating Capsule Player Bar (tinggi lega biar Play/Pause nggak pernah nimpa garis musik)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -748,8 +798,8 @@ private fun ThinSlider(
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
 
-    val trackHeight = if (isHovered || isDragging) 6.dp else 4.dp
-    val thumbSize = if (isHovered || isDragging) 14.dp else 10.dp
+    val trackHeight = if (isHovered || isDragging) 5.dp else 3.dp
+    val thumbSize = if (isHovered || isDragging) 13.dp else 9.dp
 
     BoxWithConstraints(
         modifier = modifier
@@ -794,7 +844,7 @@ private fun ThinSlider(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        val availableTrack = maxWidth
+        val usableWidth = (maxWidth - thumbSize).coerceAtLeast(0.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -810,10 +860,9 @@ private fun ThinSlider(
                 .background(if (enabled) activeColor else activeColor.copy(alpha = 0.3f))
         )
         if (enabled) {
-            val thumbOffset = ((availableTrack - thumbSize) * clamped).coerceAtLeast(0.dp)
             Box(
                 modifier = Modifier
-                    .offset(x = thumbOffset)
+                    .offset(x = usableWidth * clamped)
                     .size(thumbSize)
                     .clip(CircleShape)
                     .background(thumbColor)
@@ -828,6 +877,7 @@ private fun PillTextButton(
     label: String,
     palette: AppPalette,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -842,16 +892,21 @@ private fun PillTextButton(
         animationSpec = tween(140)
     )
 
-    Box(
+    Row(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
             .border(1.dp, if (hovered) palette.accentBg else palette.selectedBorder, RoundedCornerShape(8.dp))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+        }
         Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -924,14 +979,15 @@ private fun TopIconButton(
     }
 }
 
+// Semua tombol ikon kecil pake kotak rounded (bukan bulet) & tanpa titik di bawah ikon
 @Composable
 private fun CapsuleIconButton(
     icon: ImageVector,
     contentDescription: String,
     palette: AppPalette,
     active: Boolean = false,
-    size: androidx.compose.ui.unit.Dp = 32.dp,
-    iconSize: androidx.compose.ui.unit.Dp = 18.dp,
+    size: Dp = 34.dp,
+    iconSize: Dp = 18.dp,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -946,33 +1002,23 @@ private fun CapsuleIconButton(
         active || hovered -> palette.primaryText
         else -> palette.secondaryText
     }
+    val buttonShape = RoundedCornerShape(8.dp)
 
     Box(
         modifier = Modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(buttonShape)
             .background(bg)
             .border(
                 width = if (active || hovered) 1.dp else 0.dp,
                 color = if (active) palette.selectedBorder else if (hovered) palette.border else Color.Transparent,
-                shape = CircleShape
+                shape = buttonShape
             )
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
-            if (active) {
-                Spacer(Modifier.height(1.dp))
-                Box(
-                    modifier = Modifier
-                        .size(3.dp)
-                        .clip(CircleShape)
-                        .background(palette.primaryText)
-                )
-            }
-        }
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
     }
 }
 
@@ -1109,9 +1155,9 @@ private fun LibraryView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Spacer(Modifier.width(48.dp))
-                Text("JUDUL", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.4f))
-                Text("ARTIS", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text("ALBUM", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.9f))
+                Text("JUDUL", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.4f).padding(end = 12.dp))
+                Text("ARTIS", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                Text("ALBUM", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.9f).padding(end = 12.dp))
                 Text("DURASI", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(54.dp))
                 Spacer(Modifier.width(34.dp))
             }
@@ -1205,7 +1251,7 @@ private fun TrackRow(
         Spacer(Modifier.width(12.dp))
 
         Row(
-            modifier = Modifier.weight(1.4f).padding(end = 8.dp),
+            modifier = Modifier.weight(1.4f).padding(end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isPlaying) {
@@ -1222,7 +1268,8 @@ private fun TrackRow(
                 fontSize = 13.sp,
                 fontWeight = if (isSelected || hovered) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             if (track.lrcFile != null) {
                 Spacer(Modifier.width(6.dp))
@@ -1245,7 +1292,7 @@ private fun TrackRow(
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(end = 8.dp)
+            modifier = Modifier.weight(1f).padding(end = 12.dp)
         )
         Text(
             text = track.album.ifBlank { "—" },
@@ -1253,7 +1300,7 @@ private fun TrackRow(
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.9f).padding(end = 8.dp)
+            modifier = Modifier.weight(0.9f).padding(end = 12.dp)
         )
         Text(
             text = LrcParser.formatTime(track.durationMs),
@@ -1412,6 +1459,257 @@ private fun LyricsView(
 }
 
 @Composable
+private fun AboutView(
+    palette: AppPalette,
+    onOpenUrl: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Header identitas aplikasi
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.surfaceBg)
+                .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+                .padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.accentBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = palette.accentContent,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = APP_NAME,
+                        color = palette.primaryText,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp
+                    )
+                    Text(
+                        text = "v$APP_VERSION • Desktop",
+                        color = palette.accentContent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.accentBg)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Pemutar musik lokal offline yang ringan, minimalis, dan tanpa iklan — porting dari aplikasi Android ke Windows Desktop.",
+                    color = palette.secondaryText,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            }
+        }
+
+        // Kredit Pembuat & Detail Aplikasi
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surfaceBg)
+                    .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "KREDIT PEMBUAT",
+                    color = palette.mutedText,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                )
+                CreditRow(
+                    icon = Icons.Rounded.Person,
+                    name = "Hanif (HanifSuamiRyoo)",
+                    role = "Kreator, Pengembang & Pemilik Proyek",
+                    palette = palette
+                )
+                HorizontalDivider(thickness = 1.dp, color = palette.border)
+                CreditRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    name = "Abyy",
+                    role = "Partner Ngoding, Porting & Desain UI",
+                    palette = palette
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surfaceBg)
+                    .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "DETAIL APLIKASI",
+                    color = palette.mutedText,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                )
+                InfoRow(label = "Versi", value = "$APP_VERSION (Portable)", palette = palette)
+                InfoRow(label = "Platform", value = "Windows Desktop (JVM 21)", palette = palette)
+                InfoRow(label = "Format Audio", value = "MP3, M4A, WAV + Lirik .LRC", palette = palette)
+                InfoRow(label = "Mode Tampilan", value = "Glass Blur & OLED Solid", palette = palette)
+                InfoRow(label = "Distribusi", value = "Gratis, Offline & Tanpa Iklan", palette = palette)
+            }
+        }
+
+        // Kredit Teknologi & Library Open-Source
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.surfaceBg)
+                .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "KREDIT TEKNOLOGI & LIBRARY",
+                color = palette.mutedText,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
+            )
+            InfoRow(label = "Bahasa & UI", value = "Kotlin + Compose Multiplatform 1.13", palette = palette)
+            InfoRow(label = "Mesin Audio", value = "OpenJFX Media Player 21", palette = palette)
+            InfoRow(label = "Metadata & Cover", value = "jaudiotagger 3.0.1", palette = palette)
+            InfoRow(label = "Ikon Antarmuka", value = "Material Icons Extended", palette = palette)
+        }
+
+        // Tautan Proyek
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.surfaceBg)
+                .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "TAUTAN PROYEK",
+                color = palette.mutedText,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PillTextButton(
+                    label = "Repo Desktop",
+                    icon = Icons.Rounded.Code,
+                    palette = palette,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenUrl(URL_GITHUB_DESKTOP) }
+                )
+                PillTextButton(
+                    label = "Repo Android",
+                    icon = Icons.Rounded.OpenInNew,
+                    palette = palette,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenUrl(URL_GITHUB_ANDROID) }
+                )
+                PillTextButton(
+                    label = "Lapor Bug",
+                    icon = Icons.Rounded.BugReport,
+                    palette = palette,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenUrl(URL_GITHUB_ISSUES) }
+                )
+                PillTextButton(
+                    label = "Trakteer",
+                    icon = Icons.Rounded.Favorite,
+                    palette = palette,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenUrl(URL_TRAKTEER) }
+                )
+            }
+        }
+
+        Text(
+            text = "Dibuat bareng Hanif & Abyy buat dengerin lagu offline dengan nyaman • $APP_NAME v$APP_VERSION",
+            color = palette.mutedText,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+    }
+}
+
+@Composable
+private fun CreditRow(
+    icon: ImageVector,
+    name: String,
+    role: String,
+    palette: AppPalette
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(palette.selectedBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(name, color = palette.primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(role, color = palette.secondaryText, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, palette: AppPalette) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = palette.mutedText, fontSize = 12.sp)
+        Text(value, color = palette.primaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
 private fun FloatingCapsulePlayer(
     track: DesktopTrack?,
     coverBitmap: ImageBitmap?,
@@ -1450,7 +1748,7 @@ private fun FloatingCapsulePlayer(
 
     val shape = RoundedCornerShape(22.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().height(86.dp),
+        modifier = Modifier.fillMaxWidth().height(102.dp),
         shape = shape,
         color = palette.capsuleBg,
         border = BorderStroke(1.dp, palette.border)
@@ -1466,7 +1764,7 @@ private fun FloatingCapsulePlayer(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(50.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(palette.surfaceBg),
                     contentAlignment = Alignment.Center
@@ -1517,15 +1815,15 @@ private fun FloatingCapsulePlayer(
                 }
             }
 
-            // Tengah: Kontrol + Seek bar tipis
+            // Tengah: Kontrol + jarak lega + garis musik tipis
             Column(
-                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CapsuleIconButton(
                         icon = Icons.Rounded.Shuffle,
@@ -1546,7 +1844,7 @@ private fun FloatingCapsulePlayer(
                     )
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(if (playHovered) Color(0xFFE2E2EA) else palette.accentBg)
                             .border(
@@ -1562,7 +1860,7 @@ private fun FloatingCapsulePlayer(
                             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = "Play/Pause",
                             tint = palette.accentContent,
-                            modifier = Modifier.size(23.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                     CapsuleIconButton(
@@ -1584,7 +1882,7 @@ private fun FloatingCapsulePlayer(
                     )
                 }
 
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(22.dp),
@@ -1596,7 +1894,7 @@ private fun FloatingCapsulePlayer(
                         ),
                         color = palette.secondaryText,
                         fontSize = 10.sp,
-                        modifier = Modifier.width(34.dp)
+                        modifier = Modifier.width(36.dp)
                     )
                     ThinSlider(
                         value = progressFraction,
@@ -1618,14 +1916,14 @@ private fun FloatingCapsulePlayer(
                         text = LrcParser.formatTime(durationMs),
                         color = palette.secondaryText,
                         fontSize = 10.sp,
-                        modifier = Modifier.width(36.dp).padding(start = 8.dp)
+                        modifier = Modifier.width(38.dp).padding(start = 8.dp)
                     )
                 }
             }
 
-            // Kanan: Lirik & Volume tipis
+            // Kanan: Tombol Lirik (kotak rounded) & Volume tipis
             Row(
-                modifier = Modifier.width(182.dp),
+                modifier = Modifier.width(184.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
@@ -1634,16 +1932,16 @@ private fun FloatingCapsulePlayer(
                     contentDescription = "Lirik",
                     palette = palette,
                     active = isLyricsOpen,
-                    size = 32.dp,
+                    size = 34.dp,
                     iconSize = 18.dp,
                     onClick = onToggleLyrics
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
                 CapsuleIconButton(
                     icon = if (volume <= 0.01) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                     contentDescription = "Volume",
                     palette = palette,
-                    size = 32.dp,
+                    size = 34.dp,
                     iconSize = 18.dp,
                     onClick = onToggleMute
                 )
