@@ -1,10 +1,25 @@
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +30,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,8 +46,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -39,7 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,6 +101,8 @@ private const val URL_GITHUB_DESKTOP = "https://github.com/HanifSuamiRyoo/MusicP
 private const val URL_GITHUB_ANDROID = "https://github.com/HanifSuamiRyoo/pemutar-musik"
 private const val URL_GITHUB_ISSUES = "https://github.com/HanifSuamiRyoo/MusicPlayer-Desktop/issues/new"
 
+private const val THEME_ANIM_MS = 320
+
 private enum class AppTab {
     LIBRARY,
     LYRICS,
@@ -97,12 +115,18 @@ private enum class RepeatMode {
     ONE
 }
 
+private data class CoverAssets(
+    val cover: ImageBitmap?,
+    val backdrop: ImageBitmap?
+)
+
 private data class AppPalette(
     val isGlass: Boolean,
     val windowBg: Color,
     val sidebarBg: Color,
     val capsuleBg: Color,
     val surfaceBg: Color,
+    val dialogBg: Color,
     val hoverBg: Color,
     val selectedBg: Color,
     val selectedBorder: Color,
@@ -120,11 +144,12 @@ private fun buildPalette(isGlass: Boolean): AppPalette = if (isGlass) {
         windowBg = Color(0xFF0E0E13),
         sidebarBg = Color(0x99161620),
         capsuleBg = Color(0xDA1D1D26),
-        surfaceBg = Color(0xFF20202A),
-        hoverBg = Color(0x45FFFFFF),
-        selectedBg = Color(0x38FFFFFF),
-        selectedBorder = Color(0x75FFFFFF),
-        border = Color(0x33FFFFFF),
+        surfaceBg = Color(0xB820202A),
+        dialogBg = Color(0xEE1B1B24),
+        hoverBg = Color(0x3DFFFFFF),
+        selectedBg = Color(0x36FFFFFF),
+        selectedBorder = Color(0x70FFFFFF),
+        border = Color(0x30FFFFFF),
         primaryText = Color(0xFFFFFFFF),
         secondaryText = Color(0xFFD2D2DC),
         mutedText = Color(0xFF9898A6),
@@ -138,6 +163,7 @@ private fun buildPalette(isGlass: Boolean): AppPalette = if (isGlass) {
         sidebarBg = Color(0xFF09090C),
         capsuleBg = Color(0xFF121216),
         surfaceBg = Color(0xFF1A1A20),
+        dialogBg = Color(0xFF18181F),
         hoverBg = Color(0xFF34343F),
         selectedBg = Color(0xFF292934),
         selectedBorder = Color(0xFF6A6A7A),
@@ -147,6 +173,45 @@ private fun buildPalette(isGlass: Boolean): AppPalette = if (isGlass) {
         mutedText = Color(0xFF8C8C99),
         accentBg = Color(0xFFFFFFFF),
         accentContent = Color(0xFF000000)
+    )
+}
+
+@Composable
+private fun rememberAnimatedPalette(isGlass: Boolean): AppPalette {
+    val target = remember(isGlass) { buildPalette(isGlass) }
+    val spec = remember { tween<Color>(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing) }
+
+    val windowBg by animateColorAsState(target.windowBg, spec)
+    val sidebarBg by animateColorAsState(target.sidebarBg, spec)
+    val capsuleBg by animateColorAsState(target.capsuleBg, spec)
+    val surfaceBg by animateColorAsState(target.surfaceBg, spec)
+    val dialogBg by animateColorAsState(target.dialogBg, spec)
+    val hoverBg by animateColorAsState(target.hoverBg, spec)
+    val selectedBg by animateColorAsState(target.selectedBg, spec)
+    val selectedBorder by animateColorAsState(target.selectedBorder, spec)
+    val border by animateColorAsState(target.border, spec)
+    val primaryText by animateColorAsState(target.primaryText, spec)
+    val secondaryText by animateColorAsState(target.secondaryText, spec)
+    val mutedText by animateColorAsState(target.mutedText, spec)
+    val accentBg by animateColorAsState(target.accentBg, spec)
+    val accentContent by animateColorAsState(target.accentContent, spec)
+
+    return AppPalette(
+        isGlass = isGlass,
+        windowBg = windowBg,
+        sidebarBg = sidebarBg,
+        capsuleBg = capsuleBg,
+        surfaceBg = surfaceBg,
+        dialogBg = dialogBg,
+        hoverBg = hoverBg,
+        selectedBg = selectedBg,
+        selectedBorder = selectedBorder,
+        border = border,
+        primaryText = primaryText,
+        secondaryText = secondaryText,
+        mutedText = mutedText,
+        accentBg = accentBg,
+        accentContent = accentContent
     )
 }
 
@@ -227,6 +292,76 @@ private fun areaAverageDownscale(src: BufferedImage, dstW: Int, dstH: Int): Buff
     val out = BufferedImage(dstW, dstH, BufferedImage.TYPE_INT_ARGB)
     out.setRGB(0, 0, dstW, dstH, dstPixels, 0, dstW)
     return out
+}
+
+private fun boxBlurPass(src: IntArray, dst: IntArray, w: Int, h: Int, radius: Int, horizontal: Boolean) {
+    if (horizontal) {
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val start = (x - radius).coerceAtLeast(0)
+                val end = (x + radius).coerceAtMost(w - 1)
+                var r = 0
+                var g = 0
+                var b = 0
+                var count = 0
+                for (kx in start..end) {
+                    val argb = src[row + kx]
+                    r += (argb ushr 16) and 0xFF
+                    g += (argb ushr 8) and 0xFF
+                    b += argb and 0xFF
+                    count++
+                }
+                dst[row + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+            }
+        }
+    } else {
+        for (y in 0 until h) {
+            val start = (y - radius).coerceAtLeast(0)
+            val end = (y + radius).coerceAtMost(h - 1)
+            for (x in 0 until w) {
+                var r = 0
+                var g = 0
+                var b = 0
+                var count = 0
+                for (ky in start..end) {
+                    val argb = src[ky * w + x]
+                    r += (argb ushr 16) and 0xFF
+                    g += (argb ushr 8) and 0xFF
+                    b += argb and 0xFF
+                    count++
+                }
+                dst[y * w + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+            }
+        }
+    }
+}
+
+// Pre-blur cover sekali di belakang layar biar ganti tema Glass ↔ OLED mulus & enteng nol kedip
+private fun createBlurredBackdropFromImage(src: BufferedImage): ImageBitmap? {
+    if (src.width <= 0 || src.height <= 0) return null
+    return runCatching {
+        val side = minOf(src.width, src.height)
+        val cx = (src.width - side) / 2
+        val cy = (src.height - side) / 2
+        val square = BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB).also { img ->
+            val g = img.createGraphics()
+            g.drawImage(src, 0, 0, side, side, cx, cy, cx + side, cy + side, null)
+            g.dispose()
+        }
+        val target = 96
+        val small = areaAverageDownscale(square, target, target)
+        val bufA = IntArray(target * target)
+        val bufB = IntArray(target * target)
+        small.getRGB(0, 0, target, target, bufA, 0, target)
+        repeat(3) {
+            boxBlurPass(bufA, bufB, target, target, radius = 7, horizontal = true)
+            boxBlurPass(bufB, bufA, target, target, radius = 7, horizontal = false)
+        }
+        val out = BufferedImage(target, target, BufferedImage.TYPE_INT_ARGB)
+        out.setRGB(0, 0, target, target, bufA, 0, target)
+        out.toComposeImageBitmap()
+    }.getOrNull()
 }
 
 private fun applyMildSharpen(src: BufferedImage, amount: Float = 0.28f): BufferedImage {
@@ -387,9 +522,12 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     val scope = rememberCoroutineScope()
 
     var isGlassMode by remember { mutableStateOf(prefs.getBoolean("glass_mode", true)) }
-    val palette = remember(isGlassMode) { buildPalette(isGlassMode) }
+    val palette = rememberAnimatedPalette(isGlassMode)
+    val glassAlpha by animateFloatAsState(
+        targetValue = if (isGlassMode) 1f else 0f,
+        animationSpec = tween(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing)
+    )
 
-    // Preload foto sesuai pixel asli layar (1:1) biar tajem banget & langsung nongol tanpa kedip
     val avatarSizeDp = 60.dp
     val avatarPx = with(LocalDensity.current) { avatarSizeDp.roundToPx() }
     val hanifAvatar = remember(avatarPx) { loadResourceBitmap("hanif", avatarPx) }
@@ -404,6 +542,12 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
     var tracks by remember { mutableStateOf<List<DesktopTrack>>(emptyList()) }
     var isScanning by remember { mutableStateOf(false) }
+    var refreshSpinTarget by remember { mutableStateOf(0f) }
+    val refreshRotation by animateFloatAsState(
+        targetValue = refreshSpinTarget,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+    )
+
     var searchQuery by remember { mutableStateOf("") }
     var isSearchFocused by remember { mutableStateOf(false) }
     var activeTab by remember { mutableStateOf(AppTab.LIBRARY) }
@@ -414,7 +558,10 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     var playHistory by remember { mutableStateOf<List<String>>(emptyList()) }
     var repeatMode by remember { mutableStateOf(RepeatMode.OFF) }
     var lastVolume by remember { mutableStateOf(prefs.getDouble("volume", 0.85).coerceAtLeast(0.1)) }
+
     var editingTrack by remember { mutableStateOf<DesktopTrack?>(null) }
+    var lastDialogTrack by remember { mutableStateOf<DesktopTrack?>(null) }
+    if (editingTrack != null) lastDialogTrack = editingTrack
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isStatusVisible by remember { mutableStateOf(false) }
@@ -435,11 +582,28 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         }
     }
 
-    val activeCoverBitmap by produceState<ImageBitmap?>(null, currentTrack?.coverBytes) {
+    val coverAssets by produceState(
+        initialValue = CoverAssets(null, null),
+        key1 = currentTrack?.file?.absolutePath,
+        key2 = currentTrack?.coverBytes?.size
+    ) {
         value = withContext(Dispatchers.Default) {
-            decodeCoverBitmap(currentTrack?.coverBytes)
+            val raw = currentTrack?.coverBytes?.takeIf { it.isNotEmpty() }?.let { bytes ->
+                runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
+            }
+            if (raw == null) {
+                CoverAssets(null, null)
+            } else {
+                CoverAssets(
+                    cover = raw.toComposeImageBitmap(),
+                    backdrop = createBlurredBackdropFromImage(raw)
+                )
+            }
         }
     }
+
+    val activeCoverBitmap = coverAssets.cover
+    val activeBackdropBitmap = coverAssets.backdrop
 
     val activeLyricIndex = remember(lyricLines, positionMs) {
         LrcParser.findActiveIndex(lyricLines, positionMs)
@@ -630,23 +794,54 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     val effectiveDuration = if (durationMs > 0L) durationMs else (currentTrack?.durationMs ?: 0L)
     val searchInteraction = remember { MutableInteractionSource() }
     val searchHovered by searchInteraction.collectIsHoveredAsState()
+    val searchActiveProgress by animateFloatAsState(
+        targetValue = if (isSearchFocused) 1f else if (searchHovered) 0.55f else 0f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+    )
+    val searchBg = lerp(palette.surfaceBg, palette.selectedBg, searchActiveProgress.coerceIn(0f, 1f))
+    val searchBorder = lerp(palette.border, palette.selectedBorder, searchActiveProgress.coerceIn(0f, 1f))
+    val searchIconTint = lerp(palette.mutedText, palette.primaryText, searchActiveProgress.coerceIn(0f, 1f))
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.windowBg)
     ) {
-        if (palette.isGlass) {
-            if (activeCoverBitmap != null) {
-                Image(
-                    bitmap = activeCoverBitmap!!,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blur(76.dp)
-                        .alpha(0.30f)
-                )
+        // Layer ambient Glass selalu terpasang & cuma di-fade alpha -> nol kedip pas ganti OLED ↔ Glass
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = glassAlpha }
+        ) {
+            Crossfade(
+                targetState = activeBackdropBitmap,
+                animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+            ) { backdrop ->
+                if (backdrop != null) {
+                    Image(
+                        bitmap = backdrop,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.Medium,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = 0.58f }
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFF28283A),
+                                        Color(0xFF14141E),
+                                        Color(0xFF0C0C12)
+                                    )
+                                )
+                            )
+                    )
+                }
             }
             Box(
                 modifier = Modifier
@@ -654,9 +849,9 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0x9914141D),
-                                Color(0xCC0D0D12),
-                                Color(0xE809090D)
+                                Color(0x8814141E),
+                                Color(0xB80E0E14),
+                                Color(0xDF09090D)
                             )
                         )
                     )
@@ -664,6 +859,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
+            // Toolbar atas dengan animasi muncul-hilang halus
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -671,20 +867,18 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (activeTab == AppTab.LIBRARY) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeTab == AppTab.LIBRARY,
+                    enter = fadeIn(tween(200)) + expandHorizontally(tween(220, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(140)) + shrinkHorizontally(tween(180, easing = FastOutSlowInEasing))
+                ) {
                     Row(
                         modifier = Modifier
                             .width(230.dp)
                             .height(34.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (searchHovered || isSearchFocused) palette.selectedBg else palette.surfaceBg)
-                            .border(
-                                width = 1.dp,
-                                color = if (isSearchFocused) palette.selectedBorder
-                                else if (searchHovered) palette.primaryText.copy(alpha = 0.45f)
-                                else palette.border,
-                                shape = RoundedCornerShape(10.dp)
-                            )
+                            .background(searchBg)
+                            .border(1.dp, searchBorder, RoundedCornerShape(10.dp))
                             .hoverable(searchInteraction)
                             .padding(horizontal = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -692,7 +886,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         Icon(
                             Icons.Rounded.Search,
                             contentDescription = null,
-                            tint = if (isSearchFocused || searchHovered) palette.primaryText else palette.mutedText,
+                            tint = searchIconTint,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -718,7 +912,11 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                     .onFocusChanged { isSearchFocused = it.isFocused }
                             )
                         }
-                        if (searchQuery.isNotEmpty()) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = searchQuery.isNotEmpty(),
+                            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.7f, tween(140)),
+                            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.7f, tween(120))
+                        ) {
                             CapsuleIconButton(
                                 icon = Icons.Rounded.Close,
                                 contentDescription = "Hapus",
@@ -734,58 +932,47 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                 Spacer(Modifier.weight(1f))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.surfaceBg)
-                            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                            .padding(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    ThemeToggleSwitch(
+                        isGlassMode = isGlassMode,
+                        palette = palette,
+                        onSelectGlass = { selected ->
+                            if (isGlassMode != selected) {
+                                isGlassMode = selected
+                                prefs.putBoolean("glass_mode", selected)
+                            }
+                        }
+                    )
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = activeTab == AppTab.LIBRARY,
+                        enter = fadeIn(tween(200)) + expandHorizontally(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(140)) + shrinkHorizontally(tween(180, easing = FastOutSlowInEasing))
                     ) {
-                        ModePill(
-                            label = "Glass",
-                            icon = Icons.Rounded.AutoAwesome,
-                            selected = isGlassMode,
-                            palette = palette,
-                            onClick = {
-                                isGlassMode = true
-                                prefs.putBoolean("glass_mode", true)
-                            }
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        ModePill(
-                            label = "OLED",
-                            icon = Icons.Rounded.DarkMode,
-                            selected = !isGlassMode,
-                            palette = palette,
-                            onClick = {
-                                isGlassMode = false
-                                prefs.putBoolean("glass_mode", false)
-                            }
-                        )
-                    }
-
-                    if (activeTab == AppTab.LIBRARY) {
-                        Spacer(Modifier.width(10.dp))
-
-                        TopIconButton(
-                            icon = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh",
-                            palette = palette,
-                            onClick = { reloadLibrary() }
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        TopIconButton(
-                            icon = Icons.Rounded.FolderOpen,
-                            contentDescription = "Pilih Folder",
-                            palette = palette,
-                            onClick = {
-                                chooseMusicFolder(musicFolder) { selected ->
-                                    musicFolder = selected
-                                    prefs.put("music_folder", selected.absolutePath)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.width(10.dp))
+                            TopIconButton(
+                                icon = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh",
+                                palette = palette,
+                                iconRotation = refreshRotation,
+                                onClick = {
+                                    refreshSpinTarget += 360f
+                                    reloadLibrary()
                                 }
-                            }
-                        )
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            TopIconButton(
+                                icon = Icons.Rounded.FolderOpen,
+                                contentDescription = "Pilih Folder",
+                                palette = palette,
+                                onClick = {
+                                    chooseMusicFolder(musicFolder) { selected ->
+                                        musicFolder = selected
+                                        prefs.put("music_folder", selected.absolutePath)
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -817,7 +1004,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
                     Spacer(Modifier.height(12.dp))
 
-                    // Area menu bisa scroll otomatis biar tombol Ganti Folder di bawah nggak pernah kejepit
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -923,43 +1109,65 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         .background(palette.border)
                 )
 
+                // Area konten dengan animasi pindah halaman halus
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    when (activeTab) {
-                        AppTab.LIBRARY -> LibraryView(
-                            tracks = filteredTracks,
-                            currentTrack = currentTrack,
-                            isPlaying = isPlaying,
-                            isScanning = isScanning,
-                            palette = palette,
-                            onSelectTrack = { playTrack(it) },
-                            onEditTrack = { editingTrack = it },
-                            onPlayShuffle = { playShuffledFrom(filteredTracks) },
-                            onPickFolder = {
-                                chooseMusicFolder(musicFolder) { selected ->
-                                    musicFolder = selected
-                                    prefs.put("music_folder", selected.absolutePath)
+                    AnimatedContent(
+                        targetState = activeTab,
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = {
+                            val forward = targetState.ordinal > initialState.ordinal
+                            (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(260, easing = FastOutSlowInEasing)) {
+                                    if (forward) it / 18 else -it / 18
+                                } +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(240, easing = FastOutSlowInEasing)))
+                                .togetherWith(
+                                    fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                                        slideOutVertically(tween(180, easing = FastOutSlowInEasing)) {
+                                            if (forward) -it / 24 else it / 24
+                                        } +
+                                        scaleOut(targetScale = 0.985f, animationSpec = tween(140, easing = FastOutSlowInEasing))
+                                )
+                                .using(SizeTransform(clip = true))
+                        }
+                    ) { tab ->
+                        when (tab) {
+                            AppTab.LIBRARY -> LibraryView(
+                                tracks = filteredTracks,
+                                currentTrack = currentTrack,
+                                isPlaying = isPlaying,
+                                isScanning = isScanning,
+                                palette = palette,
+                                onSelectTrack = { playTrack(it) },
+                                onEditTrack = { editingTrack = it },
+                                onPlayShuffle = { playShuffledFrom(filteredTracks) },
+                                onPickFolder = {
+                                    chooseMusicFolder(musicFolder) { selected ->
+                                        musicFolder = selected
+                                        prefs.put("music_folder", selected.absolutePath)
+                                    }
                                 }
-                            }
-                        )
+                            )
 
-                        AppTab.LYRICS -> LyricsView(
-                            track = currentTrack,
-                            coverBitmap = activeCoverBitmap,
-                            lines = lyricLines,
-                            activeIndex = activeLyricIndex,
-                            palette = palette,
-                            onSeek = { audioPlayer.seekTo(it) }
-                        )
+                            AppTab.LYRICS -> LyricsView(
+                                track = currentTrack,
+                                coverBitmap = activeCoverBitmap,
+                                lines = lyricLines,
+                                activeIndex = activeLyricIndex,
+                                palette = palette,
+                                onSeek = { audioPlayer.seekTo(it) }
+                            )
 
-                        AppTab.ABOUT -> AboutView(
-                            palette = palette,
-                            hanifAvatar = hanifAvatar,
-                            abyyAvatar = abyyAvatar,
-                            avatarSize = avatarSizeDp,
-                            onOpenUrl = { url ->
-                                openExternalUrl(url) { err -> showStatus(err) }
-                            }
-                        )
+                            AppTab.ABOUT -> AboutView(
+                                palette = palette,
+                                hanifAvatar = hanifAvatar,
+                                abyyAvatar = abyyAvatar,
+                                avatarSize = avatarSizeDp,
+                                onOpenUrl = { url ->
+                                    openExternalUrl(url) { err -> showStatus(err) }
+                                }
+                            )
+                        }
                     }
 
                     androidx.compose.animation.AnimatedVisibility(
@@ -1041,14 +1249,14 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                 )
             }
         }
-    }
 
-    editingTrack?.let { target ->
-        EditMetadataDialog(
-            track = target,
+        // Modal Edit Metadata in-window biar buka-tutup animasi lembut & nggak kedip popup baru
+        EditMetadataModal(
+            visible = editingTrack != null,
+            track = lastDialogTrack,
             palette = palette,
             onDismiss = { editingTrack = null },
-            onSave = { newTitle, newArtist, newAlbum ->
+            onSave = { target, newTitle, newArtist, newAlbum ->
                 editingTrack = null
                 scope.launch {
                     val isCurrent = currentTrack?.file?.absolutePath == target.file.absolutePath
@@ -1085,6 +1293,88 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 }
 
 @Composable
+private fun ThemeToggleSwitch(
+    isGlassMode: Boolean,
+    palette: AppPalette,
+    onSelectGlass: (Boolean) -> Unit
+) {
+    val pillWidth = 76.dp
+    val pillGap = 2.dp
+    val offsetX by animateDpAsState(
+        targetValue = if (isGlassMode) 0.dp else pillWidth + pillGap,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
+    )
+    val glassProgress by animateFloatAsState(
+        targetValue = if (isGlassMode) 1f else 0f,
+        animationSpec = tween(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing)
+    )
+
+    val glassInteraction = remember { MutableInteractionSource() }
+    val oledInteraction = remember { MutableInteractionSource() }
+    val glassHovered by glassInteraction.collectIsHoveredAsState()
+    val oledHovered by oledInteraction.collectIsHoveredAsState()
+
+    val glassFg = lerp(
+        if (glassHovered) palette.primaryText else palette.secondaryText,
+        palette.accentContent,
+        glassProgress.coerceIn(0f, 1f)
+    )
+    val oledFg = lerp(
+        if (oledHovered) palette.primaryText else palette.secondaryText,
+        palette.accentContent,
+        (1f - glassProgress).coerceIn(0f, 1f)
+    )
+
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.surfaceBg)
+            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+            .padding(3.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = offsetX)
+                .width(pillWidth)
+                .height(26.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(palette.accentBg)
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .width(pillWidth)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .hoverable(glassInteraction)
+                    .clickable(interactionSource = glassInteraction, indication = null) { onSelectGlass(true) },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = glassFg, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Glass", color = glassFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            Spacer(Modifier.width(pillGap))
+            Row(
+                modifier = Modifier
+                    .width(pillWidth)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .hoverable(oledInteraction)
+                    .clickable(interactionSource = oledInteraction, indication = null) { onSelectGlass(false) },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = oledFg, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("OLED", color = oledFg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ThinSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
@@ -1104,8 +1394,14 @@ private fun ThinSlider(
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
 
-    val trackHeight = if (isHovered || isDragging) 5.dp else 3.dp
-    val thumbSize = if (isHovered || isDragging) 13.dp else 9.dp
+    val trackHeight by animateDpAsState(
+        targetValue = if (isHovered || isDragging) 5.dp else 3.dp,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+    )
+    val thumbSize by animateDpAsState(
+        targetValue = if (isHovered || isDragging) 13.dp else 9.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -1188,21 +1484,30 @@ private fun PillTextButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
 
-    val bg by animateColorAsState(
-        targetValue = if (hovered) palette.accentBg else palette.selectedBg,
-        animationSpec = tween(140)
+    val hoverProgress by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
     )
-    val fg by animateColorAsState(
-        targetValue = if (hovered) palette.accentContent else palette.primaryText,
-        animationSpec = tween(140)
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
     )
+
+    val bg = lerp(palette.selectedBg, palette.accentBg, hoverProgress.coerceIn(0f, 1f))
+    val fg = lerp(palette.primaryText, palette.accentContent, hoverProgress.coerceIn(0f, 1f))
+    val borderColor = lerp(palette.selectedBorder, palette.accentBg, hoverProgress.coerceIn(0f, 1f))
 
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .border(1.dp, if (hovered) palette.accentBg else palette.selectedBorder, RoundedCornerShape(8.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1225,60 +1530,40 @@ private fun PillTextButton(
 }
 
 @Composable
-private fun ModePill(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    palette: AppPalette,
-    onClick: () -> Unit
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-
-    val bg by animateColorAsState(
-        targetValue = when {
-            selected -> palette.accentBg
-            hovered -> palette.hoverBg
-            else -> Color.Transparent
-        },
-        animationSpec = tween(150)
-    )
-    val fg = when {
-        selected -> palette.accentContent
-        hovered -> palette.primaryText
-        else -> palette.secondaryText
-    }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(7.dp))
-            .background(bg)
-            .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
-        Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
 private fun TopIconButton(
     icon: ImageVector,
     contentDescription: String,
     palette: AppPalette,
+    iconRotation: Float = 0f,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+
+    val hoverProgress by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium)
+    )
+
+    val bg = lerp(palette.surfaceBg, palette.hoverBg, hoverProgress.coerceIn(0f, 1f))
+    val borderColor = lerp(palette.border, palette.selectedBorder, hoverProgress.coerceIn(0f, 1f))
+    val tint = lerp(palette.secondaryText, palette.primaryText, hoverProgress.coerceIn(0f, 1f))
 
     Box(
         modifier = Modifier
             .size(32.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(9.dp))
-            .background(if (hovered) palette.hoverBg else palette.surfaceBg)
-            .border(1.dp, if (hovered) palette.selectedBorder else palette.border, RoundedCornerShape(9.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(9.dp))
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
@@ -1286,8 +1571,10 @@ private fun TopIconButton(
         Icon(
             icon,
             contentDescription = contentDescription,
-            tint = if (hovered) palette.primaryText else palette.secondaryText,
-            modifier = Modifier.size(18.dp)
+            tint = tint,
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer { rotationZ = iconRotation }
         )
     }
 }
@@ -1304,41 +1591,55 @@ private fun CapsuleIconButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
 
-    val bg by animateColorAsState(
-        targetValue = when {
-            hovered -> palette.hoverBg
-            active -> palette.accentBg.copy(alpha = 0.22f)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(120)
+    val hoverProgress by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
     )
-    val tint = when {
-        active || hovered -> palette.primaryText
-        else -> palette.secondaryText.copy(alpha = 0.72f)
-    }
-    val borderColor = when {
-        active -> palette.primaryText.copy(alpha = 0.75f)
-        hovered -> palette.border
-        else -> Color.Transparent
-    }
+    val activeProgress by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
+    )
+
+    val baseBg = lerp(Color.Transparent, palette.accentBg.copy(alpha = 0.22f), activeProgress.coerceIn(0f, 1f))
+    val bg = lerp(baseBg, palette.hoverBg, hoverProgress.coerceIn(0f, 1f))
+    val baseBorder = lerp(Color.Transparent, palette.primaryText.copy(alpha = 0.72f), activeProgress.coerceIn(0f, 1f))
+    val borderColor = lerp(baseBorder, palette.selectedBorder, (hoverProgress * (1f - activeProgress)).coerceIn(0f, 1f))
+    val tint = lerp(
+        palette.secondaryText.copy(alpha = 0.72f),
+        palette.primaryText,
+        maxOf(activeProgress, hoverProgress).coerceIn(0f, 1f)
+    )
     val buttonShape = RoundedCornerShape(8.dp)
 
     Box(
         modifier = Modifier
             .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(buttonShape)
             .background(bg)
-            .border(
-                width = if (active || hovered) 1.dp else 0.dp,
-                color = borderColor,
-                shape = buttonShape
-            )
+            .border(width = 1.dp, color = borderColor, shape = buttonShape)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+        AnimatedContent(
+            targetState = icon,
+            transitionSpec = {
+                (fadeIn(tween(130)) + scaleIn(initialScale = 0.74f, tween(150)))
+                    .togetherWith(fadeOut(tween(100)) + scaleOut(targetScale = 0.74f, tween(100)))
+            }
+        ) { targetIcon ->
+            Icon(targetIcon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+        }
     }
 }
 
@@ -1352,25 +1653,50 @@ private fun SidebarItem(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
 
-    val bg by animateColorAsState(
-        targetValue = when {
-            selected -> palette.selectedBg
-            hovered -> palette.hoverBg
-            else -> Color.Transparent
-        },
-        animationSpec = tween(140)
+    // Pake lerp ke palette yang lagi animasi -> nol kedip pas ganti OLED ↔ Glass
+    val selectedProgress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
     )
-    val borderColor = when {
-        selected -> palette.selectedBorder
-        hovered -> palette.border
-        else -> Color.Transparent
-    }
-    val fg = if (selected || hovered) palette.primaryText else palette.secondaryText
+    val hoverProgress by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
+    )
+    val indicatorHeight by animateDpAsState(
+        targetValue = if (selected) 16.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
+    )
+
+    val hoverOnly = (hoverProgress * (1f - selectedProgress)).coerceIn(0f, 1f)
+    val bg = lerp(
+        lerp(Color.Transparent, palette.hoverBg, hoverOnly),
+        palette.selectedBg,
+        selectedProgress.coerceIn(0f, 1f)
+    )
+    val borderColor = lerp(
+        lerp(Color.Transparent, palette.border, hoverOnly),
+        palette.selectedBorder,
+        selectedProgress.coerceIn(0f, 1f)
+    )
+    val fg = lerp(
+        palette.secondaryText,
+        palette.primaryText,
+        maxOf(selectedProgress, hoverProgress).coerceIn(0f, 1f)
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .border(1.dp, borderColor, RoundedCornerShape(10.dp))
@@ -1382,9 +1708,10 @@ private fun SidebarItem(
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height(16.dp)
+                .height(indicatorHeight)
+                .graphicsLayer { alpha = selectedProgress.coerceIn(0f, 1f) }
                 .clip(CircleShape)
-                .background(if (selected) palette.accentBg else Color.Transparent)
+                .background(palette.accentBg)
         )
         Spacer(Modifier.width(8.dp))
         Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
@@ -1398,6 +1725,31 @@ private fun SidebarItem(
             softWrap = false
         )
     }
+}
+
+@Composable
+private fun PlayingEqPulse(tint: Color) {
+    val transition = rememberInfiniteTransition()
+    val pulse by transition.animateFloat(
+        initialValue = 0.65f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        )
+    )
+    Icon(
+        Icons.Rounded.GraphicEq,
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier
+            .size(14.dp)
+            .padding(end = 4.dp)
+            .graphicsLayer {
+                scaleY = pulse
+                alpha = 0.7f + 0.3f * pulse
+            }
+    )
 }
 
 @Composable
@@ -1474,16 +1826,12 @@ private fun LibraryView(
                         fontSize = 12.sp
                     )
                     Spacer(Modifier.height(16.dp))
-                    Button(
-                        onClick = onPickFolder,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accentBg,
-                            contentColor = palette.accentContent
-                        ),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("Pilih Folder Musik", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    PillTextButton(
+                        label = "Pilih Folder Musik",
+                        icon = Icons.Rounded.FolderOpen,
+                        palette = palette,
+                        onClick = onPickFolder
+                    )
                 }
             }
         } else {
@@ -1535,26 +1883,55 @@ private fun TrackRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val cover by produceState<ImageBitmap?>(null, track.file.absolutePath, track.coverBytes) {
+    val pressed by interaction.collectIsPressedAsState()
+
+    val cover by produceState<ImageBitmap?>(null, track.file.absolutePath, track.coverBytes?.size) {
         value = withContext(Dispatchers.Default) {
             decodeCoverBitmap(track.coverBytes)
         }
     }
 
-    val bg = when {
-        isSelected -> palette.selectedBg
-        hovered -> palette.hoverBg
-        else -> Color.Transparent
-    }
-    val rowBorder = when {
-        isSelected -> palette.selectedBorder
-        hovered -> palette.border
-        else -> Color.Transparent
-    }
+    val selectedProgress by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+    )
+    val hoverProgress by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+    )
+    val editAlpha by animateFloatAsState(
+        targetValue = if (hovered || isSelected) 1f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+    )
+
+    val hoverOnly = (hoverProgress * (1f - selectedProgress)).coerceIn(0f, 1f)
+    val bg = lerp(
+        lerp(Color.Transparent, palette.hoverBg, hoverOnly),
+        palette.selectedBg,
+        selectedProgress.coerceIn(0f, 1f)
+    )
+    val rowBorder = lerp(
+        lerp(Color.Transparent, palette.border, hoverOnly),
+        palette.selectedBorder,
+        selectedProgress.coerceIn(0f, 1f)
+    )
+    val artistColor = lerp(
+        palette.secondaryText,
+        palette.primaryText,
+        maxOf(selectedProgress, hoverProgress).coerceIn(0f, 1f)
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .border(1.dp, rowBorder, RoundedCornerShape(10.dp))
@@ -1595,12 +1972,7 @@ private fun TrackRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isPlaying) {
-                Icon(
-                    Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = palette.primaryText,
-                    modifier = Modifier.size(14.dp).padding(end = 4.dp)
-                )
+                PlayingEqPulse(tint = palette.primaryText)
             }
             Text(
                 text = track.title,
@@ -1628,7 +2000,7 @@ private fun TrackRow(
 
         Text(
             text = track.artist,
-            color = if (hovered || isSelected) palette.primaryText else palette.secondaryText,
+            color = artistColor,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1648,8 +2020,18 @@ private fun TrackRow(
             fontSize = 12.sp,
             modifier = Modifier.width(54.dp)
         )
-        Box(modifier = Modifier.width(30.dp), contentAlignment = Alignment.Center) {
-            if (hovered || isSelected) {
+        Box(
+            modifier = Modifier
+                .width(30.dp)
+                .graphicsLayer {
+                    alpha = editAlpha.coerceIn(0f, 1f)
+                    val s = 0.85f + 0.15f * editAlpha.coerceIn(0f, 1f)
+                    scaleX = s
+                    scaleY = s
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (editAlpha > 0.02f) {
                 CapsuleIconButton(
                     icon = Icons.Rounded.Edit,
                     contentDescription = "Edit Metadata",
@@ -1698,40 +2080,56 @@ private fun LyricsView(
                     .border(1.dp, palette.border, RoundedCornerShape(18.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                if (coverBitmap != null) {
-                    Image(
-                        bitmap = coverBitmap,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        filterQuality = FilterQuality.Medium,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        Icons.Rounded.Album,
-                        contentDescription = null,
-                        tint = palette.mutedText,
-                        modifier = Modifier.size(84.dp)
-                    )
+                Crossfade(
+                    targetState = coverBitmap,
+                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                ) { bitmap ->
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            filterQuality = FilterQuality.Medium,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Album,
+                                contentDescription = null,
+                                tint = palette.mutedText,
+                                modifier = Modifier.size(84.dp)
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text(
-                text = track?.title ?: "Belum ada lagu diputar",
-                color = palette.primaryText,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = track?.artist ?: "Pilih lagu dari Pustaka",
-                color = palette.secondaryText,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            AnimatedContent(
+                targetState = Triple(track?.file?.absolutePath, track?.title, track?.artist),
+                transitionSpec = {
+                    fadeIn(tween(220)) togetherWith fadeOut(tween(140))
+                }
+            ) { (_, title, artist) ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = title ?: "Belum ada lagu diputar",
+                        color = palette.primaryText,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = artist ?: "Pilih lagu dari Pustaka",
+                        color = palette.secondaryText,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.width(40.dp))
@@ -1764,33 +2162,62 @@ private fun LyricsView(
                         val interaction = remember { MutableInteractionSource() }
                         val hovered by interaction.collectIsHoveredAsState()
 
-                        val color by animateColorAsState(
-                            targetValue = when {
-                                isActive || hovered -> palette.primaryText
-                                else -> palette.mutedText.copy(alpha = 0.85f)
-                            },
-                            animationSpec = tween(180)
+                        val activeProgress by animateFloatAsState(
+                            targetValue = if (isActive) 1f else 0f,
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
                         )
+                        val hoverProgress by animateFloatAsState(
+                            targetValue = if (hovered) 1f else 0f,
+                            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+                        )
+                        val lineScale by animateFloatAsState(
+                            targetValue = when {
+                                isActive -> 1.06f
+                                hovered -> 1.02f
+                                else -> 1f
+                            },
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                        )
+
+                        val color = lerp(
+                            palette.mutedText,
+                            palette.primaryText,
+                            maxOf(activeProgress, hoverProgress).coerceIn(0f, 1f)
+                        )
+                        val bg = lerp(
+                            Color.Transparent,
+                            palette.hoverBg.copy(alpha = 0.48f),
+                            (hoverProgress * (1f - activeProgress)).coerceIn(0f, 1f)
+                        )
+                        val lineAlpha = when {
+                            isActive -> 1f
+                            hovered -> 0.94f
+                            else -> 0.48f
+                        }
+                        val animatedAlpha by animateFloatAsState(
+                            targetValue = lineAlpha,
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                        )
+
                         Text(
                             text = line.text,
                             color = color,
-                            fontSize = if (isActive) 24.sp else 20.sp,
+                            fontSize = 21.sp,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                             lineHeight = 32.sp,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (hovered) palette.hoverBg.copy(alpha = 0.6f) else Color.Transparent)
+                                .background(bg)
                                 .graphicsLayer {
-                                    alpha = when {
-                                        isActive -> 1f
-                                        hovered -> 0.95f
-                                        else -> 0.6f
-                                    }
+                                    alpha = animatedAlpha.coerceIn(0f, 1f)
+                                    scaleX = lineScale
+                                    scaleY = lineScale
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
                                 }
                                 .hoverable(interaction)
                                 .clickable(interactionSource = interaction, indication = null) { onSeek(line.timeMs) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .padding(start = 10.dp, end = 24.dp, top = 6.dp, bottom = 6.dp)
                         )
                     }
                 }
@@ -2101,6 +2528,16 @@ private fun FloatingCapsulePlayer(
 
     val playInteraction = remember { MutableInteractionSource() }
     val playHovered by playInteraction.collectIsHoveredAsState()
+    val playPressed by playInteraction.collectIsPressedAsState()
+    val playHoverProgress by animateFloatAsState(
+        targetValue = if (playHovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+    )
+    val playScale by animateFloatAsState(
+        targetValue = if (playPressed) 0.88f else if (playHovered) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium)
+    )
+    val playBg = lerp(palette.accentBg, Color(0xFFDEDEE8), playHoverProgress.coerceIn(0f, 1f))
 
     val shape = RoundedCornerShape(22.dp)
     Surface(
@@ -2124,40 +2561,56 @@ private fun FloatingCapsulePlayer(
                         .background(palette.surfaceBg),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (coverBitmap != null) {
-                        Image(
-                            bitmap = coverBitmap,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            filterQuality = FilterQuality.Medium,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = palette.mutedText,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    Crossfade(
+                        targetState = coverBitmap,
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                    ) { bitmap ->
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                filterQuality = FilterQuality.Medium,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = palette.mutedText,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track?.title ?: "Belum diputar",
-                        color = palette.primaryText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = track?.artist ?: "Pilih lagu di daftar",
-                        color = palette.secondaryText,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                AnimatedContent(
+                    targetState = Triple(track?.file?.absolutePath, track?.title, track?.artist),
+                    modifier = Modifier.weight(1f),
+                    transitionSpec = {
+                        (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 5 })
+                            .togetherWith(fadeOut(tween(130)) + slideOutVertically(tween(130)) { -it / 5 })
+                    }
+                ) { (_, title, artist) ->
+                    Column {
+                        Text(
+                            text = title ?: "Belum diputar",
+                            color = palette.primaryText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = artist ?: "Pilih lagu di daftar",
+                            color = palette.secondaryText,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 if (track != null) {
                     CapsuleIconButton(
@@ -2200,23 +2653,35 @@ private fun FloatingCapsulePlayer(
                     Box(
                         modifier = Modifier
                             .size(38.dp)
+                            .graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                            }
                             .clip(CircleShape)
-                            .background(if (playHovered) Color(0xFFE2E2EA) else palette.accentBg)
+                            .background(playBg)
                             .border(
-                                width = if (playHovered) 2.dp else 0.dp,
-                                color = if (playHovered) palette.selectedBorder else Color.Transparent,
+                                width = 1.5.dp,
+                                color = lerp(Color.Transparent, palette.selectedBorder, playHoverProgress.coerceIn(0f, 1f)),
                                 shape = CircleShape
                             )
                             .hoverable(playInteraction)
                             .clickable(interactionSource = playInteraction, indication = null, onClick = onTogglePlayPause),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Play/Pause",
-                            tint = palette.accentContent,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = {
+                                (fadeIn(tween(140)) + scaleIn(initialScale = 0.7f, tween(160)))
+                                    .togetherWith(fadeOut(tween(100)) + scaleOut(targetScale = 0.7f, tween(100)))
+                            }
+                        ) { playing ->
+                            Icon(
+                                if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = "Play/Pause",
+                                tint = palette.accentContent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                     CapsuleIconButton(
                         icon = Icons.Rounded.SkipNext,
@@ -2318,41 +2783,68 @@ private fun FloatingCapsulePlayer(
 }
 
 @Composable
-private fun EditMetadataDialog(
-    track: DesktopTrack,
+private fun EditMetadataModal(
+    visible: Boolean,
+    track: DesktopTrack?,
     palette: AppPalette,
     onDismiss: () -> Unit,
-    onSave: (title: String, artist: String, album: String) -> Unit
+    onSave: (target: DesktopTrack, title: String, artist: String, album: String) -> Unit
 ) {
-    var title by remember(track) { mutableStateOf(track.title) }
-    var artist by remember(track) { mutableStateOf(track.artist) }
-    var album by remember(track) { mutableStateOf(track.album) }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible && track != null,
+        enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
+        exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+    ) {
+        val current = track ?: return@AnimatedVisibility
+        var title by remember(current) { mutableStateOf(current.title) }
+        var artist by remember(current) { mutableStateOf(current.artist) }
+        var album by remember(current) { mutableStateOf(current.album) }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = palette.primaryText,
-        unfocusedBorderColor = palette.border,
-        focusedTextColor = palette.primaryText,
-        unfocusedTextColor = palette.primaryText,
-        focusedLabelColor = palette.primaryText,
-        unfocusedLabelColor = palette.secondaryText,
-        cursorColor = palette.primaryText
-    )
+        val fieldColors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = palette.primaryText,
+            unfocusedBorderColor = palette.border,
+            focusedTextColor = palette.primaryText,
+            unfocusedTextColor = palette.primaryText,
+            focusedLabelColor = palette.primaryText,
+            unfocusedLabelColor = palette.secondaryText,
+            cursorColor = palette.primaryText
+        )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1A1A22),
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(16.dp),
-        title = {
-            Text(
-                text = "Edit Metadata",
-                color = palette.primaryText,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x99000000))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .animateEnterExit(
+                        enter = scaleIn(initialScale = 0.92f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f)) +
+                            slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 16 },
+                        exit = scaleOut(targetScale = 0.94f, animationSpec = tween(140, easing = FastOutSlowInEasing))
+                    )
+                    .width(400.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.dialogBg)
+                    .border(1.dp, palette.selectedBorder.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Edit Metadata",
+                    color = palette.primaryText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -2377,28 +2869,28 @@ private fun EditMetadataDialog(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
-            }
-        },
-        confirmButton = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DialogButton(
-                    label = "Batal",
-                    isPrimary = false,
-                    palette = palette,
-                    onClick = onDismiss
-                )
-                DialogButton(
-                    label = "Simpan",
-                    isPrimary = true,
-                    palette = palette,
-                    onClick = { onSave(title, artist, album) }
-                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DialogButton(
+                        label = "Batal",
+                        isPrimary = false,
+                        palette = palette,
+                        onClick = onDismiss
+                    )
+                    DialogButton(
+                        label = "Simpan",
+                        isPrimary = true,
+                        palette = palette,
+                        onClick = { onSave(current, title, artist, album) }
+                    )
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -2410,27 +2902,37 @@ private fun DialogButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
 
-    val bg by animateColorAsState(
-        targetValue = when {
-            isPrimary && hovered -> Color(0xFFE2E2EA)
-            isPrimary -> palette.accentBg
-            hovered -> palette.hoverBg
-            else -> palette.selectedBg
-        },
-        animationSpec = tween(140)
+    val hoverProgress by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
     )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
+    )
+
+    val bg = if (isPrimary) {
+        lerp(palette.accentBg, Color(0xFFDCDCE6), hoverProgress.coerceIn(0f, 1f))
+    } else {
+        lerp(palette.selectedBg, palette.hoverBg, hoverProgress.coerceIn(0f, 1f))
+    }
     val fg = if (isPrimary) palette.accentContent else palette.primaryText
-    val borderColor = when {
-        isPrimary -> Color.Transparent
-        hovered -> palette.primaryText.copy(alpha = 0.65f)
-        else -> palette.selectedBorder
+    val borderColor = if (isPrimary) {
+        Color.Transparent
+    } else {
+        lerp(palette.selectedBorder, palette.primaryText.copy(alpha = 0.7f), hoverProgress.coerceIn(0f, 1f))
     }
 
     Box(
         modifier = Modifier
             .height(38.dp)
             .widthIn(min = 90.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .border(1.dp, borderColor, RoundedCornerShape(10.dp))
