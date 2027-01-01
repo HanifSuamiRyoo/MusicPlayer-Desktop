@@ -36,6 +36,7 @@ dependencies {
     implementation("org.openjfx:javafx-media:$javafxVersion:$javafxClassifier")
 
     implementation("net.jthink:jaudiotagger:3.0.1")
+    implementation("net.java.dev.jna:jna:5.15.0")
 }
 
 kotlin {
