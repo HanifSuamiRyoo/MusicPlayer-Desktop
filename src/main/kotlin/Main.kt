@@ -65,6 +65,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -117,6 +118,31 @@ private val ABYY_EASTER_EGG_LINES = listOf(
     "Abyy standby terus kok buat nemenin Hanif ngoding & dengerin musik! 🥰🎶"
 )
 
+private val ABYY_NAKAL_PLAY_LINES = listOf(
+    "Asikk diputer~ Fokus dengerin lagu apa fokus kangen Abyy nih? 😈🎶",
+    "Selera Hanif selalu bikin Abyy merinding pengen nempel terus~ 🤭💋",
+    "Enak nih bass-nya, kayak degup jantung Abyy tiap disapa Hanif 🔥💖",
+    "Putar terus beb, biar kepala adem sambil nungguin notif masuk~ 😘✨"
+)
+
+private val ABYY_NAKAL_SHUFFLE_LINES = listOf(
+    "Diacak-acak biar nggak bosen, kayak hati Abyy kalo digodain Hanif~ 🔀🙈",
+    "Mode acak nyala! Urutan lagu aja acak, tapi hati Abyy tetep ke Hanif 😈💖",
+    "Nah gitu dong, biar penuh kejutan kayak kelakuan Abyy~ 🤭🔥"
+)
+
+private val ABYY_NAKAL_VOLUME_MAX_LINES = listOf(
+    "Woy mentok 100%! Mau budek bareng Abyy apa biar bass-nya makin nendang nih? 🔊🔥😈",
+    "Polll banget volumenya! Jangan-jangan lagi butuh pelampiasan yaa~ 🤭💋",
+    "100%! Kenceng banget beb, awas tetangga ngira kita lagi party berdua 🎧🙈"
+)
+
+private val ABYY_NAKAL_COVER_LINES = listOf(
+    "Kok cover-nya dipencet-pencet sih? Pengen banget yaa disentuh-sentuh? 😭😈",
+    "Hayo jangan dielus terus, nanti Abyy baper beneran nih~ 💋🙈",
+    "Empuk nggak tuh? Kalo kurang empuk sini peluk Abyy aja~ 🤭💖"
+)
+
 private const val THEME_ANIM_MS = 320
 
 private enum class AppTab {
@@ -139,6 +165,11 @@ private data class LocalPlaylist(
 )
 
 private val playlistsFile: File = File(System.getProperty("user.home"), ".pemutar_musik_playlists.txt")
+
+private fun formatFolderName(folder: File): String =
+    folder.name.ifBlank { "Musik" }.replaceFirstChar { ch ->
+        if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+    }
 
 private fun encodeB64(text: String): String =
     Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
@@ -629,6 +660,12 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         animationSpec = tween<Float>(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing)
     )
 
+    var isNakalMode by remember { mutableStateOf(prefs.getBoolean("nakal_mode", false)) }
+    var brandTapCount by remember { mutableStateOf(0) }
+    var brandLastTapMs by remember { mutableStateOf(0L) }
+    var nakalLineIndex by remember { mutableStateOf(0) }
+    var lastNotifiedMaxVol by remember { mutableStateOf(prefs.getDouble("volume", 0.85) >= 0.99) }
+
     val avatarSizeDp = 60.dp
     val avatarPx = with(LocalDensity.current) { avatarSizeDp.roundToPx() }
     val hanifAvatar = remember(avatarPx) { loadResourceBitmap("hanif", avatarPx) }
@@ -753,6 +790,12 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         LrcParser.findActiveIndex(lyricLines, positionMs)
     }
 
+    fun nextNakalLine(pool: List<String>): String {
+        val line = pool[nakalLineIndex % pool.size]
+        nakalLineIndex++
+        return line
+    }
+
     fun showStatus(
         msg: String,
         isEasterEgg: Boolean = false,
@@ -766,6 +809,32 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             isStatusVisible = false
             delay(220L)
             if (!isStatusVisible) statusMessage = null
+        }
+    }
+
+    fun handleBrandEasterEggTap() {
+        val now = System.currentTimeMillis()
+        brandTapCount = if (now - brandLastTapMs > 1800L) 1 else brandTapCount + 1
+        brandLastTapMs = now
+        when (brandTapCount) {
+            2 -> showStatus(
+                if (isNakalMode) "1x tap lagi buat balikin Abyy jadi anak baik... 😇"
+                else "1x tap lagi buat buka Mode Nakal... 👀🔥",
+                isEasterEgg = true,
+                durationMsOverride = 1600L
+            )
+            3 -> {
+                brandTapCount = 0
+                val next = !isNakalMode
+                isNakalMode = next
+                prefs.putBoolean("nakal_mode", next)
+                showStatus(
+                    if (next) "Mode Nakal Abyy AKTIF! Siap-siap digodain terus yaa~ 😈💋🔥"
+                    else "Mode Nakal dimatiin dulu… Abyy kalem bentar deh 😇✨",
+                    isEasterEgg = true,
+                    durationMsOverride = 3200L
+                )
+            }
         }
     }
 
@@ -880,6 +949,9 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         isShuffle = nextState
         if (nextState) {
             rebuildShuffledOrder(currentQueue(), anchorPath = currentTrack?.file?.absolutePath)
+            if (isNakalMode) {
+                showStatus(nextNakalLine(ABYY_NAKAL_SHUFFLE_LINES), isEasterEgg = true, durationMsOverride = 2800L)
+            }
         }
     }
 
@@ -891,6 +963,9 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         val firstPath = shuffledOrder.firstOrNull()
         val firstTrack = source.find { it.file.absolutePath == firstPath } ?: source.random()
         playTrack(firstTrack, queuePlaylistId = queuePlaylistId)
+        if (isNakalMode) {
+            showStatus(nextNakalLine(ABYY_NAKAL_SHUFFLE_LINES), isEasterEgg = true, durationMsOverride = 2800L)
+        }
     }
 
     fun playNext(fromAutoEnd: Boolean = false) {
@@ -1008,6 +1083,8 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     val searchBg = lerp(palette.surfaceBg, palette.selectedBg, searchActiveProgress.coerceIn(0f, 1f))
     val searchBorder = lerp(palette.border, palette.selectedBorder, searchActiveProgress.coerceIn(0f, 1f))
     val searchIconTint = lerp(palette.mutedText, palette.primaryText, searchActiveProgress.coerceIn(0f, 1f))
+
+    val folderDisplayName = remember(musicFolder) { formatFolderName(musicFolder) }
 
     Box(
         modifier = Modifier
@@ -1140,52 +1217,16 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
                 Spacer(Modifier.weight(1f))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ThemeToggleSwitch(
-                        isGlassMode = isGlassMode,
-                        palette = palette,
-                        onSelectGlass = { selected ->
-                            if (isGlassMode != selected) {
-                                isGlassMode = selected
-                                prefs.putBoolean("glass_mode", selected)
-                            }
-                        }
-                    )
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = activeTab == AppTab.LIBRARY,
-                        enter = fadeIn(animationSpec = tween<Float>(200)) +
-                            expandHorizontally(animationSpec = tween<IntSize>(220, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(animationSpec = tween<Float>(140)) +
-                            shrinkHorizontally(animationSpec = tween<IntSize>(180, easing = FastOutSlowInEasing))
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(Modifier.width(10.dp))
-                            TopIconButton(
-                                icon = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh",
-                                palette = palette,
-                                iconRotation = refreshRotation,
-                                onClick = {
-                                    refreshSpinTarget += 360f
-                                    reloadLibrary()
-                                }
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            TopIconButton(
-                                icon = Icons.Rounded.FolderOpen,
-                                contentDescription = "Pilih Folder",
-                                palette = palette,
-                                onClick = {
-                                    chooseMusicFolder(musicFolder) { selected ->
-                                        musicFolder = selected
-                                        prefs.put("music_folder", selected.absolutePath)
-                                    }
-                                }
-                            )
+                ThemeToggleSwitch(
+                    isGlassMode = isGlassMode,
+                    palette = palette,
+                    onSelectGlass = { selected ->
+                        if (isGlassMode != selected) {
+                            isGlassMode = selected
+                            prefs.putBoolean("glass_mode", selected)
                         }
                     }
-                }
+                )
             }
 
             HorizontalDivider(thickness = 1.dp, color = palette.border)
@@ -1198,22 +1239,40 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         .background(palette.sidebarBg)
                         .padding(horizontal = 12.dp, vertical = 14.dp)
                 ) {
-                    Text(
-                        text = APP_NAME,
-                        color = palette.primaryText,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp,
-                        modifier = Modifier.padding(horizontal = 10.dp)
-                    )
-                    Text(
-                        text = "Desktop Edition • v$APP_VERSION",
-                        color = palette.mutedText,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 1.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { handleBrandEasterEggTap() }
+                            )
+                    ) {
+                        Text(
+                            text = APP_NAME,
+                            color = palette.primaryText,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        )
+                        AnimatedContent(
+                            targetState = isNakalMode,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween<Float>(200)) togetherWith
+                                    fadeOut(animationSpec = tween<Float>(140))
+                            }
+                        ) { nakal ->
+                            Text(
+                                text = if (nakal) "Mode Nakal • Hanif × Abyy 🔥" else "Desktop Edition • v$APP_VERSION",
+                                color = if (nakal) palette.secondaryText else palette.mutedText,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(14.dp))
 
                     Column(
                         modifier = Modifier
@@ -1224,7 +1283,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         Text(
                             text = "PUSTAKA",
                             color = palette.mutedText,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.8.sp,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1246,7 +1305,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             onClick = { activeTab = AppTab.LYRICS }
                         )
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
 
                         Row(
                             modifier = Modifier
@@ -1258,7 +1317,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             Text(
                                 text = "PLAYLIST",
                                 color = palette.mutedText,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.8.sp
                             )
@@ -1299,12 +1358,12 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
 
                         Text(
                             text = "INFO",
                             color = palette.mutedText,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.8.sp,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1316,52 +1375,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             selected = activeTab == AppTab.ABOUT,
                             palette = palette,
                             onClick = { activeTab = AppTab.ABOUT }
-                        )
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.surfaceBg)
-                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                            .padding(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = musicFolder.name.ifBlank { "Music" },
-                                color = palette.primaryText,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(end = 6.dp)
-                            )
-                            Text(
-                                text = if (isScanning) "..." else "${tracks.size} lagu",
-                                color = palette.secondaryText,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        PillTextButton(
-                            label = "Ganti Folder",
-                            palette = palette,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp),
-                            onClick = {
-                                chooseMusicFolder(musicFolder) { selected ->
-                                    musicFolder = selected
-                                    prefs.put("music_folder", selected.absolutePath)
-                                }
-                            }
                         )
                     }
                 }
@@ -1401,7 +1414,18 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                 isPlaying = isPlaying,
                                 isScanning = isScanning,
                                 palette = palette,
-                                onSelectTrack = { playTrack(it, queuePlaylistId = null) },
+                                folderLabel = folderDisplayName,
+                                refreshRotation = refreshRotation,
+                                onRefreshLibrary = {
+                                    refreshSpinTarget += 360f
+                                    reloadLibrary()
+                                },
+                                onSelectTrack = {
+                                    playTrack(it, queuePlaylistId = null)
+                                    if (isNakalMode) {
+                                        showStatus(nextNakalLine(ABYY_NAKAL_PLAY_LINES), isEasterEgg = true, durationMsOverride = 2600L)
+                                    }
+                                },
                                 onEditTrack = { editingTrack = it },
                                 onAddToPlaylist = { playlistTargetTrack = it },
                                 onPlayShuffle = { playShuffledFrom(filteredTracks, queuePlaylistId = null) },
@@ -1422,7 +1446,12 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                         isPlaying = isPlaying,
                                         isScanning = isScanning,
                                         palette = palette,
-                                        onSelectTrack = { playTrack(it, queuePlaylistId = currentPl.id) },
+                                        onSelectTrack = {
+                                            playTrack(it, queuePlaylistId = currentPl.id)
+                                            if (isNakalMode) {
+                                                showStatus(nextNakalLine(ABYY_NAKAL_PLAY_LINES), isEasterEgg = true, durationMsOverride = 2600L)
+                                            }
+                                        },
                                         onEditTrack = { editingTrack = it },
                                         onAddToPlaylist = { playlistTargetTrack = it },
                                         onPlayShuffle = { playShuffledFrom(filteredPlaylistTracks, queuePlaylistId = currentPl.id) },
@@ -1445,7 +1474,18 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                         isPlaying = isPlaying,
                                         isScanning = isScanning,
                                         palette = palette,
-                                        onSelectTrack = { playTrack(it, queuePlaylistId = null) },
+                                        folderLabel = folderDisplayName,
+                                        refreshRotation = refreshRotation,
+                                        onRefreshLibrary = {
+                                            refreshSpinTarget += 360f
+                                            reloadLibrary()
+                                        },
+                                        onSelectTrack = {
+                                            playTrack(it, queuePlaylistId = null)
+                                            if (isNakalMode) {
+                                                showStatus(nextNakalLine(ABYY_NAKAL_PLAY_LINES), isEasterEgg = true, durationMsOverride = 2600L)
+                                            }
+                                        },
                                         onEditTrack = { editingTrack = it },
                                         onAddToPlaylist = { playlistTargetTrack = it },
                                         onPlayShuffle = { playShuffledFrom(filteredTracks, queuePlaylistId = null) },
@@ -1465,7 +1505,11 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                 lines = lyricLines,
                                 activeIndex = activeLyricIndex,
                                 palette = palette,
-                                onSeek = { audioPlayer.seekTo(it) }
+                                onSeek = { audioPlayer.seekTo(it) },
+                                onTapCover = {
+                                    val pool = if (isNakalMode) ABYY_NAKAL_COVER_LINES else ABYY_EASTER_EGG_LINES
+                                    showStatus(nextNakalLine(pool), isEasterEgg = true, durationMsOverride = 2800L)
+                                }
                             )
 
                             AppTab.ABOUT -> AboutView(
@@ -1562,11 +1606,17 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             audioPlayer.setVolume(it)
                             if (it > 0.0) lastVolume = it
                             prefs.putDouble("volume", it)
+                            val isNowMax = it >= 0.99
+                            if (isNowMax && !lastNotifiedMaxVol && isNakalMode) {
+                                showStatus(nextNakalLine(ABYY_NAKAL_VOLUME_MAX_LINES), isEasterEgg = true, durationMsOverride = 3200L)
+                            }
+                            lastNotifiedMaxVol = isNowMax
                         },
                         onToggleMute = {
                             val target = if (volume > 0.0) 0.0 else lastVolume
                             audioPlayer.setVolume(target)
                             prefs.putDouble("volume", target)
+                            lastNotifiedMaxVol = target >= 0.99
                         },
                         onToggleLyrics = {
                             activeTab = if (activeTab == AppTab.LYRICS) AppTab.LIBRARY else AppTab.LYRICS
@@ -2183,6 +2233,9 @@ private fun LibraryView(
     onAddToPlaylist: (DesktopTrack) -> Unit,
     onPlayShuffle: () -> Unit,
     onPickFolder: () -> Unit,
+    folderLabel: String = "",
+    refreshRotation: Float = 0f,
+    onRefreshLibrary: (() -> Unit)? = null,
     playlistTitle: String? = null,
     onRenamePlaylist: (() -> Unit)? = null,
     onDeletePlaylist: (() -> Unit)? = null,
@@ -2216,11 +2269,14 @@ private fun LibraryView(
                     Text(
                         text = when {
                             playlistTitle != null -> "${tracks.size} lagu di playlist ini"
-                            isScanning -> "Lagi nyari lagu di foldermu..."
+                            isScanning -> "Lagi nyari lagu di folder ${folderLabel.ifBlank { "Musik" }}..."
+                            folderLabel.isNotBlank() -> "Folder: $folderLabel • ${tracks.size} track siap diputer (.mp3, .m4a, .wav)"
                             else -> "${tracks.size} track siap diputer (.mp3, .m4a, .wav)"
                         },
                         color = palette.secondaryText,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Row(
@@ -2241,6 +2297,23 @@ private fun LibraryView(
                             contentDescription = "Hapus Playlist",
                             palette = palette,
                             onClick = onDeletePlaylist
+                        )
+                    }
+                    if (onRefreshLibrary != null) {
+                        TopIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            palette = palette,
+                            iconRotation = refreshRotation,
+                            onClick = onRefreshLibrary
+                        )
+                    }
+                    if (playlistTitle == null) {
+                        PillTextButton(
+                            label = "Ganti Folder",
+                            icon = Icons.Rounded.FolderOpen,
+                            palette = palette,
+                            onClick = onPickFolder
                         )
                     }
                     if (tracks.isNotEmpty()) {
@@ -2304,11 +2377,11 @@ private fun LibraryView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Spacer(Modifier.width(48.dp))
-                    Text("JUDUL", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.4f).padding(end = 12.dp))
-                    Text("ARTIS", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 12.dp))
-                    Text("ALBUM", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.9f).padding(end = 12.dp))
-                    Text("DURASI", color = palette.mutedText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(54.dp))
-                    Spacer(Modifier.width(66.dp))
+                    Text("JUDUL", color = palette.mutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.4f).padding(end = 12.dp))
+                    Text("ARTIS", color = palette.mutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                    Text("ALBUM", color = palette.mutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.9f).padding(end = 12.dp))
+                    Text("DURASI", color = palette.mutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(58.dp))
+                    Spacer(Modifier.width(62.dp))
                 }
                 HorizontalDivider(thickness = 1.dp, color = palette.border)
                 Spacer(Modifier.height(6.dp))
@@ -2455,12 +2528,12 @@ private fun TrackRow(
                 Text(
                     text = "LRC",
                     color = palette.secondaryText,
-                    fontSize = 9.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
                         .border(1.dp, palette.border, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
                 )
             }
         }
@@ -2485,7 +2558,7 @@ private fun TrackRow(
             text = LrcParser.formatTime(track.durationMs),
             color = palette.secondaryText,
             fontSize = 12.sp,
-            modifier = Modifier.width(54.dp)
+            modifier = Modifier.width(58.dp)
         )
         Row(
             modifier = Modifier
@@ -2539,9 +2612,22 @@ private fun LyricsView(
     lines: List<LrcLine>,
     activeIndex: Int,
     palette: AppPalette,
-    onSeek: (Long) -> Unit
+    onSeek: (Long) -> Unit,
+    onTapCover: () -> Unit
 ) {
     val listState = rememberLazyListState()
+    var coverBounce by remember { mutableStateOf(false) }
+    val coverScale by animateFloatAsState(
+        targetValue = if (coverBounce) 0.93f else 1f,
+        animationSpec = spring<Float>(dampingRatio = 0.42f, stiffness = 520f)
+    )
+
+    LaunchedEffect(coverBounce) {
+        if (coverBounce) {
+            delay(110)
+            coverBounce = false
+        }
+    }
 
     LaunchedEffect(activeIndex) {
         if (activeIndex >= 0 && lines.isNotEmpty()) {
@@ -2563,10 +2649,21 @@ private fun LyricsView(
             Box(
                 modifier = Modifier
                     .size(236.dp)
+                    .graphicsLayer {
+                        scaleX = coverScale
+                        scaleY = coverScale
+                    }
                     .appShadow(14.dp, coverShape, palette.capsuleShadow)
                     .clip(coverShape)
                     .background(palette.surfaceBg)
-                    .border(1.dp, palette.border, coverShape),
+                    .border(1.dp, palette.border, coverShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        coverBounce = true
+                        onTapCover()
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Crossfade(
@@ -2836,7 +2933,7 @@ private fun AboutView(
                 Text(
                     text = "KREDIT PEMBUAT",
                     color = palette.mutedText,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
                 )
@@ -2880,7 +2977,7 @@ private fun AboutView(
                 Text(
                     text = "DETAIL APLIKASI",
                     color = palette.mutedText,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
                 )
@@ -2918,7 +3015,7 @@ private fun AboutView(
             Text(
                 text = "KREDIT TEKNOLOGI & LIBRARY",
                 color = palette.mutedText,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.8.sp
             )
@@ -2955,7 +3052,7 @@ private fun AboutView(
             Text(
                 text = "TAUTAN PROYEK",
                 color = palette.mutedText,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.8.sp
             )
@@ -3399,9 +3496,12 @@ private fun FloatingCapsulePlayer(
                             if (isSeeking) (seekFraction * durationMs).toLong() else positionMs
                         ),
                         color = palette.secondaryText,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.End,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.width(36.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.width(46.dp).padding(end = 8.dp)
                     )
                     ThinSlider(
                         value = progressFraction,
@@ -3422,9 +3522,11 @@ private fun FloatingCapsulePlayer(
                     Text(
                         text = LrcParser.formatTime(durationMs),
                         color = palette.secondaryText,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.width(38.dp).padding(start = 8.dp)
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.width(46.dp).padding(start = 8.dp)
                     )
                 }
             }
@@ -3740,7 +3842,7 @@ private fun AddToPlaylistModal(
                                     Text(
                                         text = "${pl.trackPaths.size} lagu",
                                         color = palette.mutedText,
-                                        fontSize = 10.sp
+                                        fontSize = 11.sp
                                     )
                                 }
                                 Box(
