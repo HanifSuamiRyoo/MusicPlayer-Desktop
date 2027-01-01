@@ -76,7 +76,6 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import javafx.application.Platform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -564,8 +563,6 @@ private fun chooseMusicFolder(initial: File, onSelected: (File) -> Unit) {
 fun main() {
     System.setProperty("sun.awt.noerasebackground", "true")
     runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
-    runCatching { Platform.startup {} }
-    Platform.setImplicitExit(false)
 
     val audioPlayer = DesktopAudioPlayer()
     val savedVolume = prefs.getDouble("volume", 0.85).coerceIn(0.0, 1.0)
@@ -580,7 +577,6 @@ fun main() {
 
         val closeApp = {
             audioPlayer.release()
-            Platform.exit()
             exitApplication()
         }
 
