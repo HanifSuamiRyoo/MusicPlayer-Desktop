@@ -717,6 +717,13 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     var lastDeletingPlaylist by remember { mutableStateOf<LocalPlaylist?>(null) }
     if (deletingPlaylist != null) lastDeletingPlaylist = deletingPlaylist
 
+    var managingPlaylistId by remember { mutableStateOf<String?>(null) }
+    var lastManagedPlaylist by remember { mutableStateOf<LocalPlaylist?>(null) }
+    val managingPlaylist = remember(playlists, managingPlaylistId) {
+        playlists.find { it.id == managingPlaylistId }
+    }
+    if (managingPlaylist != null) lastManagedPlaylist = managingPlaylist
+
     var abyyTapIndex by remember { mutableStateOf(0) }
     var versionTapCount by remember { mutableStateOf(0) }
     var versionLastTapMs by remember { mutableStateOf(0L) }
@@ -1465,7 +1472,8 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                         onDeletePlaylist = { deletingPlaylist = currentPl },
                                         onRemoveFromPlaylist = { target ->
                                             toggleTrackInPlaylist(currentPl.id, target)
-                                        }
+                                        },
+                                        onAddSongsToPlaylist = { managingPlaylistId = currentPl.id }
                                     )
                                 } else {
                                     LibraryView(
@@ -1752,7 +1760,21 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                 if (activeQueuePlaylistId == target.id) {
                     activeQueuePlaylistId = null
                 }
+                if (managingPlaylistId == target.id) {
+                    managingPlaylistId = null
+                }
                 showStatus("Playlist '${target.name}' dihapus")
+            }
+        )
+
+        ManagePlaylistTracksModal(
+            visible = managingPlaylist != null,
+            playlist = lastManagedPlaylist,
+            allTracks = tracks,
+            palette = palette,
+            onDismiss = { managingPlaylistId = null },
+            onToggleTrack = { plId, targetTrack ->
+                toggleTrackInPlaylist(plId, targetTrack)
             }
         )
     }
@@ -2239,7 +2261,8 @@ private fun LibraryView(
     playlistTitle: String? = null,
     onRenamePlaylist: (() -> Unit)? = null,
     onDeletePlaylist: (() -> Unit)? = null,
-    onRemoveFromPlaylist: ((DesktopTrack) -> Unit)? = null
+    onRemoveFromPlaylist: ((DesktopTrack) -> Unit)? = null,
+    onAddSongsToPlaylist: (() -> Unit)? = null
 ) {
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -2316,6 +2339,14 @@ private fun LibraryView(
                             onClick = onPickFolder
                         )
                     }
+                    if (onAddSongsToPlaylist != null) {
+                        PillTextButton(
+                            label = "Tambah Lagu",
+                            icon = Icons.Rounded.Add,
+                            palette = palette,
+                            onClick = onAddSongsToPlaylist
+                        )
+                    }
                     if (tracks.isNotEmpty()) {
                         PillTextButton(
                             label = "Putar Acak",
@@ -2351,7 +2382,7 @@ private fun LibraryView(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = if (playlistTitle != null) {
-                                "Klik ikon + di sebelah lagu pada Semua Lagu buat nambahin ke sini yaa"
+                                "Klik tombol di bawah buat langsung milih lagu dari pustaka kamu yaa"
                             } else {
                                 "Pilih folder lain yang ada file MP3, M4A, atau WAV ya"
                             },
@@ -2365,6 +2396,14 @@ private fun LibraryView(
                                 icon = Icons.Rounded.FolderOpen,
                                 palette = palette,
                                 onClick = onPickFolder
+                            )
+                        } else if (onAddSongsToPlaylist != null) {
+                            Spacer(Modifier.height(16.dp))
+                            PillTextButton(
+                                label = "Tambah Lagu",
+                                icon = Icons.Rounded.Add,
+                                palette = palette,
+                                onClick = onAddSongsToPlaylist
                             )
                         }
                     }
@@ -4090,6 +4129,261 @@ private fun ConfirmDeletePlaylistModal(
                         isDanger = true,
                         palette = palette,
                         onClick = { onConfirmDelete(current) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManagePlaylistTracksModal(
+    visible: Boolean,
+    playlist: LocalPlaylist?,
+    allTracks: List<DesktopTrack>,
+    palette: AppPalette,
+    onDismiss: () -> Unit,
+    onToggleTrack: (playlistId: String, track: DesktopTrack) -> Unit
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible && playlist != null,
+        enter = fadeIn(animationSpec = tween<Float>(180, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween<Float>(160, easing = FastOutSlowInEasing))
+    ) {
+        val current = playlist ?: return@AnimatedVisibility
+        var query by remember(visible, current.id) { mutableStateOf("") }
+        val inPlaylist = remember(current.trackPaths) { current.trackPaths.toSet() }
+        val filtered = remember(allTracks, query) {
+            val q = query.trim().lowercase()
+            if (q.isEmpty()) allTracks
+            else allTracks.filter {
+                it.title.lowercase().contains(q) ||
+                    it.artist.lowercase().contains(q) ||
+                    it.album.lowercase().contains(q)
+            }
+        }
+        val modalShape = RoundedCornerShape(18.dp)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x99000000))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .animateEnterExit(
+                        enter = fadeIn(animationSpec = tween<Float>(180)) +
+                            scaleIn(
+                                animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 420f),
+                                initialScale = 0.92f
+                            ) +
+                            slideInVertically(
+                                animationSpec = tween<IntOffset>(200, easing = FastOutSlowInEasing)
+                            ) { it / 16 },
+                        exit = fadeOut(animationSpec = tween<Float>(140)) +
+                            scaleOut(
+                                animationSpec = tween<Float>(140, easing = FastOutSlowInEasing),
+                                targetScale = 0.94f
+                            )
+                    )
+                    .width(440.dp)
+                    .appShadow(20.dp, modalShape, palette.capsuleShadow)
+                    .clip(modalShape)
+                    .background(palette.dialogBg)
+                    .border(1.dp, palette.selectedBorder.copy(alpha = 0.65f), modalShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Tambah Lagu ke '${current.name}'",
+                        color = palette.primaryText,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${current.trackPaths.size} lagu dipilih • tap buat tambah atau lepas",
+                        color = palette.secondaryText,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.surfaceBg)
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = palette.mutedText,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text("Cari judul atau artis...", color = palette.mutedText, fontSize = 12.sp)
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = LocalTextStyle.current.copy(
+                                color = palette.primaryText,
+                                fontSize = 12.sp
+                            ),
+                            cursorBrush = SolidColor(palette.primaryText),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        CapsuleIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Hapus",
+                            palette = palette,
+                            size = 20.dp,
+                            iconSize = 14.dp,
+                            onClick = { query = "" }
+                        )
+                    }
+                }
+
+                if (filtered.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surfaceBg)
+                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                            .padding(vertical = 22.dp, horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (allTracks.isEmpty()) "Belum ada lagu di folder musik kamu" else "Lagu nggak ketemu",
+                            color = palette.secondaryText,
+                            fontSize = 12.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filtered, key = { it.file.absolutePath }) { track ->
+                            val isMember = track.file.absolutePath in inPlaylist
+                            val itemInteraction = remember { MutableInteractionSource() }
+                            val hovered by itemInteraction.collectIsHoveredAsState()
+                            val activeProg by animateFloatAsState(
+                                targetValue = if (isMember) 1f else 0f,
+                                animationSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
+                            )
+                            val hoverProg by animateFloatAsState(
+                                targetValue = if (hovered) 1f else 0f,
+                                animationSpec = tween<Float>(durationMillis = 130, easing = FastOutSlowInEasing)
+                            )
+                            val itemShape = RoundedCornerShape(10.dp)
+                            val bg = lerp(
+                                lerp(palette.surfaceBg, palette.hoverBg, hoverProg * (1f - activeProg)),
+                                palette.selectedBg,
+                                activeProg
+                            )
+                            val borderColor = lerp(
+                                lerp(palette.border, palette.selectedBorder, hoverProg * (1f - activeProg)),
+                                palette.primaryText.copy(alpha = 0.75f),
+                                activeProg
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(itemShape)
+                                    .background(bg)
+                                    .border(1.dp, borderColor, itemShape)
+                                    .hoverable(itemInteraction)
+                                    .clickable(interactionSource = itemInteraction, indication = null) {
+                                        onToggleTrack(current.id, track)
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = if (isMember) palette.primaryText else palette.mutedText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = track.title,
+                                        color = palette.primaryText,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (isMember) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${track.artist} • ${LrcParser.formatTime(track.durationMs)}",
+                                        color = palette.mutedText,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isMember) palette.accentBg else Color.Transparent)
+                                        .border(
+                                            1.dp,
+                                            if (isMember) palette.accentBg else palette.border,
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isMember) {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = palette.accentContent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    DialogButton(
+                        label = "Selesai",
+                        isPrimary = true,
+                        palette = palette,
+                        onClick = onDismiss
                     )
                 }
             }
