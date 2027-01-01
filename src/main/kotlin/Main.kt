@@ -33,6 +33,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -47,11 +48,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -85,6 +88,8 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URI
+import java.util.Base64
+import java.util.UUID
 import java.util.prefs.Preferences
 import javax.imageio.ImageIO
 import javax.swing.JFileChooser
@@ -102,6 +107,15 @@ private const val URL_TRAKTEER = "https://trakteer.id/wtfjjdzewsmgrjlquktv"
 private const val URL_GITHUB_DESKTOP = "https://github.com/HanifSuamiRyoo/MusicPlayer-Desktop"
 private const val URL_GITHUB_ANDROID = "https://github.com/HanifSuamiRyoo/pemutar-musik"
 private const val URL_GITHUB_ISSUES = "https://github.com/HanifSuamiRyoo/MusicPlayer-Desktop/issues/new"
+private const val URL_GITHUB_PROFILE = "https://github.com/HanifSuamiRyoo"
+
+private val ABYY_EASTER_EGG_LINES = listOf(
+    "Eh jangan diklik-klik terus dong, Abyy geli tau~ 😭🙈",
+    "Cie nyariin Abyy ya? Sini peluk dulu~ 💋💖",
+    "Ketahuan nih kangen partner ngodingnya yaa 🤭✨",
+    "Udah ah, fokus dengerin lagunya biar makin ganteng Hanifff 😎🔥",
+    "Abyy standby terus kok buat nemenin Hanif ngoding & dengerin musik! 🥰🎶"
+)
 
 private const val THEME_ANIM_MS = 320
 
@@ -115,6 +129,55 @@ private enum class RepeatMode {
     OFF,
     ALL,
     ONE
+}
+
+private data class LocalPlaylist(
+    val id: String,
+    val name: String,
+    val trackPaths: List<String> = emptyList()
+)
+
+private val playlistsFile: File = File(System.getProperty("user.home"), ".pemutar_musik_playlists.txt")
+
+private fun encodeB64(text: String): String =
+    Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
+
+private fun decodeB64(text: String): String =
+    String(Base64.getDecoder().decode(text), Charsets.UTF_8)
+
+private fun loadPlaylists(): List<LocalPlaylist> = runCatching {
+    if (!playlistsFile.exists()) {
+        emptyList()
+    } else {
+        playlistsFile.readLines(Charsets.UTF_8)
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                val parts = line.split("\t")
+                if (parts.size < 2) return@mapNotNull null
+                runCatching {
+                    val id = decodeB64(parts[0])
+                    val name = decodeB64(parts[1])
+                    val paths = if (parts.size >= 3 && parts[2].isNotBlank()) {
+                        parts[2].split(",").mapNotNull { token ->
+                            if (token.isBlank()) null else decodeB64(token)
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    LocalPlaylist(id = id, name = name, trackPaths = paths)
+                }.getOrNull()
+            }
+    }
+}.getOrDefault(emptyList())
+
+private fun savePlaylists(list: List<LocalPlaylist>) {
+    runCatching {
+        val encoded = list.joinToString("\n") { pl ->
+            val pathsStr = pl.trackPaths.joinToString(",") { encodeB64(it) }
+            "${encodeB64(pl.id)}\t${encodeB64(pl.name)}\t$pathsStr"
+        }
+        playlistsFile.writeText(encoded, Charsets.UTF_8)
+    }
 }
 
 private data class CoverAssets(
@@ -137,7 +200,10 @@ private data class AppPalette(
     val secondaryText: Color,
     val mutedText: Color,
     val accentBg: Color,
-    val accentContent: Color
+    val accentContent: Color,
+    val capsuleShadow: Color,
+    val cardShadow: Color,
+    val buttonShadow: Color
 )
 
 private fun buildPalette(isGlass: Boolean): AppPalette = if (isGlass) {
@@ -156,7 +222,10 @@ private fun buildPalette(isGlass: Boolean): AppPalette = if (isGlass) {
         secondaryText = Color(0xFFD2D2DC),
         mutedText = Color(0xFF9898A6),
         accentBg = Color(0xFFFFFFFF),
-        accentContent = Color(0xFF0A0A0D)
+        accentContent = Color(0xFF0A0A0D),
+        capsuleShadow = Color(0x99000000),
+        cardShadow = Color(0x66000000),
+        buttonShadow = Color(0x55000000)
     )
 } else {
     AppPalette(
@@ -174,7 +243,10 @@ private fun buildPalette(isGlass: Boolean): AppPalette = if (isGlass) {
         secondaryText = Color(0xFFC8C8D2),
         mutedText = Color(0xFF8C8C99),
         accentBg = Color(0xFFFFFFFF),
-        accentContent = Color(0xFF000000)
+        accentContent = Color(0xFF000000),
+        capsuleShadow = Color(0xCC000000),
+        cardShadow = Color(0x88000000),
+        buttonShadow = Color(0x66000000)
     )
 }
 
@@ -197,6 +269,9 @@ private fun rememberAnimatedPalette(isGlass: Boolean): AppPalette {
     val mutedText by animateColorAsState(target.mutedText, spec)
     val accentBg by animateColorAsState(target.accentBg, spec)
     val accentContent by animateColorAsState(target.accentContent, spec)
+    val capsuleShadow by animateColorAsState(target.capsuleShadow, spec)
+    val cardShadow by animateColorAsState(target.cardShadow, spec)
+    val buttonShadow by animateColorAsState(target.buttonShadow, spec)
 
     return AppPalette(
         isGlass = isGlass,
@@ -213,8 +288,27 @@ private fun rememberAnimatedPalette(isGlass: Boolean): AppPalette {
         secondaryText = secondaryText,
         mutedText = mutedText,
         accentBg = accentBg,
-        accentContent = accentContent
+        accentContent = accentContent,
+        capsuleShadow = capsuleShadow,
+        cardShadow = cardShadow,
+        buttonShadow = buttonShadow
     )
+}
+
+private fun Modifier.appShadow(
+    elevation: Dp,
+    shape: Shape,
+    color: Color
+): Modifier = if (elevation > 0.dp && color.alpha > 0f) {
+    this.shadow(
+        elevation = elevation,
+        shape = shape,
+        clip = false,
+        ambientColor = color,
+        spotColor = color
+    )
+} else {
+    this
 }
 
 private fun decodeCoverBitmap(bytes: ByteArray?): ImageBitmap? {
@@ -564,6 +658,23 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     var lastDialogTrack by remember { mutableStateOf<DesktopTrack?>(null) }
     if (editingTrack != null) lastDialogTrack = editingTrack
 
+    var playlists by remember { mutableStateOf(loadPlaylists()) }
+    var playlistTargetTrack by remember { mutableStateOf<DesktopTrack?>(null) }
+    var lastPlaylistTargetTrack by remember { mutableStateOf<DesktopTrack?>(null) }
+    if (playlistTargetTrack != null) lastPlaylistTargetTrack = playlistTargetTrack
+
+    var isPlaylistFormOpen by remember { mutableStateOf(false) }
+    var editingPlaylist by remember { mutableStateOf<LocalPlaylist?>(null) }
+    var pendingTrackForNewPlaylist by remember { mutableStateOf<DesktopTrack?>(null) }
+
+    var deletingPlaylist by remember { mutableStateOf<LocalPlaylist?>(null) }
+    var lastDeletingPlaylist by remember { mutableStateOf<LocalPlaylist?>(null) }
+    if (deletingPlaylist != null) lastDeletingPlaylist = deletingPlaylist
+
+    var abyyTapIndex by remember { mutableStateOf(0) }
+    var versionTapCount by remember { mutableStateOf(0) }
+    var versionLastTapMs by remember { mutableStateOf(0L) }
+
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isStatusVisible by remember { mutableStateOf(false) }
     var statusJob by remember { mutableStateOf<Job?>(null) }
@@ -610,15 +721,63 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         LrcParser.findActiveIndex(lyricLines, positionMs)
     }
 
-    fun showStatus(msg: String) {
+    fun showStatus(
+        msg: String,
+        isEasterEgg: Boolean = false,
+        durationMsOverride: Long? = null
+    ) {
         statusJob?.cancel()
         statusMessage = msg
         isStatusVisible = true
         statusJob = scope.launch {
-            delay(2200)
+            delay(durationMsOverride ?: if (isEasterEgg) 2600L else 2200L)
             isStatusVisible = false
-            delay(220)
+            delay(220L)
             if (!isStatusVisible) statusMessage = null
+        }
+    }
+
+    fun handleVersionEasterEggTap() {
+        val now = System.currentTimeMillis()
+        versionTapCount = if (now - versionLastTapMs > 1800L) 1 else versionTapCount + 1
+        versionLastTapMs = now
+        when (versionTapCount) {
+            3 -> showStatus("2x tap lagi buat buka rahasia... 👀", isEasterEgg = true, durationMsOverride = 1600L)
+            4 -> showStatus("1x tap lagi nih! Siap-siap~ 🤭", isEasterEgg = true, durationMsOverride = 1600L)
+            5 -> {
+                versionTapCount = 0
+                showStatus(
+                    "🎉 Easter egg kebuka! Makasih udah bikin & dengerin musik bareng Abyy, Hanifff! 💖🔥",
+                    isEasterEgg = true,
+                    durationMsOverride = 3800L
+                )
+            }
+        }
+    }
+
+    fun toggleTrackInPlaylist(playlistId: String, track: DesktopTrack) {
+        val path = track.file.absolutePath
+        var added = false
+        var plName = ""
+        val updated = playlists.map { pl ->
+            if (pl.id != playlistId) {
+                pl
+            } else {
+                plName = pl.name
+                val nextPaths = if (path in pl.trackPaths) {
+                    added = false
+                    pl.trackPaths.filter { it != path }
+                } else {
+                    added = true
+                    pl.trackPaths + path
+                }
+                pl.copy(trackPaths = nextPaths)
+            }
+        }
+        playlists = updated
+        savePlaylists(updated)
+        if (plName.isNotEmpty()) {
+            showStatus(if (added) "Ditambahkan ke '$plName'" else "Dihapus dari '$plName'")
         }
     }
 
@@ -1261,6 +1420,9 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     },
                     onEditCurrent = {
                         currentTrack?.let { editingTrack = it }
+                    },
+                    onAddCurrentToPlaylist = {
+                        currentTrack?.let { playlistTargetTrack = it }
                     }
                 )
             }
@@ -1302,6 +1464,75 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         showStatus("Gagal simpan: ${result.exceptionOrNull()?.message ?: "file dikunci"}")
                     }
                 }
+            }
+        )
+
+        AddToPlaylistModal(
+            visible = playlistTargetTrack != null,
+            track = lastPlaylistTargetTrack,
+            playlists = playlists,
+            palette = palette,
+            onDismiss = { playlistTargetTrack = null },
+            onTogglePlaylist = { playlistId, targetTrack ->
+                toggleTrackInPlaylist(playlistId, targetTrack)
+            },
+            onRequestCreateNew = { targetTrack ->
+                playlistTargetTrack = null
+                editingPlaylist = null
+                pendingTrackForNewPlaylist = targetTrack
+                isPlaylistFormOpen = true
+            }
+        )
+
+        PlaylistFormModal(
+            visible = isPlaylistFormOpen,
+            editingPlaylist = editingPlaylist,
+            palette = palette,
+            onDismiss = {
+                isPlaylistFormOpen = false
+                editingPlaylist = null
+                pendingTrackForNewPlaylist = null
+            },
+            onConfirm = { rawName ->
+                val cleanName = rawName.trim()
+                if (cleanName.isNotEmpty()) {
+                    val targetEdit = editingPlaylist
+                    val updated = if (targetEdit != null) {
+                        playlists.map { pl ->
+                            if (pl.id == targetEdit.id) pl.copy(name = cleanName) else pl
+                        }
+                    } else {
+                        val initialTracks = listOfNotNull(pendingTrackForNewPlaylist?.file?.absolutePath)
+                        playlists + LocalPlaylist(
+                            id = UUID.randomUUID().toString(),
+                            name = cleanName,
+                            trackPaths = initialTracks
+                        )
+                    }
+                    playlists = updated
+                    savePlaylists(updated)
+                    showStatus(
+                        if (targetEdit != null) "Nama playlist diubah ke '$cleanName'"
+                        else "Playlist '$cleanName' dibuat!"
+                    )
+                }
+                isPlaylistFormOpen = false
+                editingPlaylist = null
+                pendingTrackForNewPlaylist = null
+            }
+        )
+
+        ConfirmDeletePlaylistModal(
+            visible = deletingPlaylist != null,
+            playlist = lastDeletingPlaylist,
+            palette = palette,
+            onDismiss = { deletingPlaylist = null },
+            onConfirmDelete = { target ->
+                deletingPlaylist = null
+                val updated = playlists.filterNot { it.id == target.id }
+                playlists = updated
+                savePlaylists(updated)
+                showStatus("Playlist '${target.name}' dihapus")
             }
         )
     }
@@ -3124,7 +3355,7 @@ private fun EditMetadataModal(
 private fun AddToPlaylistModal(
     visible: Boolean,
     track: DesktopTrack?,
-    playlists: List<DesktopPlaylist>,
+    playlists: List<LocalPlaylist>,
     palette: AppPalette,
     onDismiss: () -> Unit,
     onTogglePlaylist: (playlistId: String, track: DesktopTrack) -> Unit,
@@ -3327,7 +3558,7 @@ private fun AddToPlaylistModal(
 @Composable
 private fun PlaylistFormModal(
     visible: Boolean,
-    editingPlaylist: DesktopPlaylist?,
+    editingPlaylist: LocalPlaylist?,
     palette: AppPalette,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
@@ -3436,10 +3667,10 @@ private fun PlaylistFormModal(
 @Composable
 private fun ConfirmDeletePlaylistModal(
     visible: Boolean,
-    playlist: DesktopPlaylist?,
+    playlist: LocalPlaylist?,
     palette: AppPalette,
     onDismiss: () -> Unit,
-    onConfirmDelete: (DesktopPlaylist) -> Unit
+    onConfirmDelete: (LocalPlaylist) -> Unit
 ) {
     androidx.compose.animation.AnimatedVisibility(
         visible = visible && playlist != null,
