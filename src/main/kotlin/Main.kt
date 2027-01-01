@@ -1169,6 +1169,16 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                 avatarSize = avatarSizeDp,
                                 onOpenUrl = { url ->
                                     openExternalUrl(url) { err -> showStatus(err) }
+                                },
+                                onTapVersion = { handleVersionEasterEggTap() },
+                                onTapHanif = {
+                                    showStatus("Otw meluncur ke GitHub-nya Hanif! 🚀😎", isEasterEgg = true)
+                                    openExternalUrl(URL_GITHUB_PROFILE) { err -> showStatus(err) }
+                                },
+                                onTapAbyy = {
+                                    val msg = ABYY_EASTER_EGG_LINES[abyyTapIndex % ABYY_EASTER_EGG_LINES.size]
+                                    abyyTapIndex++
+                                    showStatus(msg, isEasterEgg = true, durationMsOverride = 3000L)
                                 }
                             )
                         }
