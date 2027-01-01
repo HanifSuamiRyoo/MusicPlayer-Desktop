@@ -2073,19 +2073,21 @@ private fun LyricsView(
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp, vertical = 28.dp),
+            .padding(horizontal = 32.dp, vertical = 22.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
-            modifier = Modifier.width(260.dp),
+            modifier = Modifier.width(256.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val coverShape = RoundedCornerShape(18.dp)
             Box(
                 modifier = Modifier
-                    .size(240.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .size(236.dp)
+                    .appShadow(14.dp, coverShape, palette.capsuleShadow)
+                    .clip(coverShape)
                     .background(palette.surfaceBg)
-                    .border(1.dp, palette.border, RoundedCornerShape(18.dp)),
+                    .border(1.dp, palette.border, coverShape),
                 contentAlignment = Alignment.Center
             ) {
                 Crossfade(
@@ -2112,12 +2114,16 @@ private fun LyricsView(
                     }
                 }
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             AnimatedContent(
                 targetState = Triple(track?.file?.absolutePath, track?.title, track?.artist),
                 transitionSpec = {
-                    fadeIn(animationSpec = tween<Float>(220)) togetherWith
-                        fadeOut(animationSpec = tween<Float>(140))
+                    (fadeIn(animationSpec = tween<Float>(220)) +
+                        slideInVertically(animationSpec = tween<IntOffset>(220)) { it / 5 })
+                        .togetherWith(
+                            fadeOut(animationSpec = tween<Float>(140)) +
+                                slideOutVertically(animationSpec = tween<IntOffset>(140)) { -it / 5 }
+                        )
                 }
             ) { (_, title, artist) ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2141,97 +2147,120 @@ private fun LyricsView(
             }
         }
 
-        Spacer(Modifier.width(40.dp))
+        Spacer(Modifier.width(38.dp))
 
         Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-            if (lines.isEmpty()) {
-                Column {
-                    Text(
-                        text = if (track == null) "Pilih lagu dulu buat lihat lirik" else "File lirik (.lrc) belum ketemu",
-                        color = palette.primaryText,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Taruh file .lrc dengan nama persis sama di sebelah file lagumu ya",
-                        color = palette.secondaryText,
-                        fontSize = 13.sp
-                    )
+            AnimatedContent(
+                targetState = Pair(track?.file?.absolutePath, lines.isEmpty()),
+                transitionSpec = {
+                    fadeIn(animationSpec = tween<Float>(240)) togetherWith
+                        fadeOut(animationSpec = tween<Float>(140))
                 }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    itemsIndexed(lines) { index, line ->
-                        val isActive = index == activeIndex
-                        val interaction = remember { MutableInteractionSource() }
-                        val hovered by interaction.collectIsHoveredAsState()
-
-                        val activeProgress by animateFloatAsState(
-                            targetValue = if (isActive) 1f else 0f,
-                            animationSpec = tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
-                        )
-                        val hoverProgress by animateFloatAsState(
-                            targetValue = if (hovered) 1f else 0f,
-                            animationSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
-                        )
-                        val lineScale by animateFloatAsState(
-                            targetValue = when {
-                                isActive -> 1.06f
-                                hovered -> 1.02f
-                                else -> 1f
-                            },
-                            animationSpec = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-                        )
-
-                        val color = lerp(
-                            palette.mutedText,
-                            palette.primaryText,
-                            maxOf(activeProgress, hoverProgress).coerceIn(0f, 1f)
-                        )
-                        val bg = lerp(
-                            Color.Transparent,
-                            palette.hoverBg.copy(alpha = 0.48f),
-                            (hoverProgress * (1f - activeProgress)).coerceIn(0f, 1f)
-                        )
-                        val lineAlpha = when {
-                            isActive -> 1f
-                            hovered -> 0.94f
-                            else -> 0.48f
-                        }
-                        val animatedAlpha by animateFloatAsState(
-                            targetValue = lineAlpha,
-                            animationSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
-                        )
-
+            ) { (_, empty) ->
+                if (empty) {
+                    Column {
                         Text(
-                            text = line.text,
-                            color = color,
-                            fontSize = 21.sp,
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                            lineHeight = 32.sp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(bg)
-                                .graphicsLayer {
-                                    alpha = animatedAlpha.coerceIn(0f, 1f)
-                                    scaleX = lineScale
-                                    scaleY = lineScale
-                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                }
-                                .hoverable(interaction)
-                                .clickable(interactionSource = interaction, indication = null) { onSeek(line.timeMs) }
-                                .padding(start = 10.dp, end = 24.dp, top = 6.dp, bottom = 6.dp)
+                            text = if (track == null) "Pilih lagu dulu buat lihat lirik" else "File lirik (.lrc) belum ketemu",
+                            color = palette.primaryText,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Taruh file .lrc dengan nama persis sama di sebelah file lagumu ya",
+                            color = palette.secondaryText,
+                            fontSize = 13.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 80.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        itemsIndexed(lines) { index, line ->
+                            val isActive = index == activeIndex
+                            val interaction = remember { MutableInteractionSource() }
+                            val hovered by interaction.collectIsHoveredAsState()
+
+                            val activeProgress by animateFloatAsState(
+                                targetValue = if (isActive) 1f else 0f,
+                                animationSpec = tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
+                            )
+                            val hoverProgress by animateFloatAsState(
+                                targetValue = if (hovered) 1f else 0f,
+                                animationSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
+                            )
+                            val lineScale by animateFloatAsState(
+                                targetValue = when {
+                                    isActive -> 1.06f
+                                    hovered -> 1.02f
+                                    else -> 1f
+                                },
+                                animationSpec = spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                            )
+                            val animatedAlpha by animateFloatAsState(
+                                targetValue = when {
+                                    isActive -> 1f
+                                    hovered -> 0.94f
+                                    else -> 0.48f
+                                },
+                                animationSpec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+                            )
+
+                            val color = lerp(
+                                palette.mutedText,
+                                palette.primaryText,
+                                maxOf(activeProgress, hoverProgress).coerceIn(0f, 1f)
+                            )
+                            val bg = lerp(
+                                Color.Transparent,
+                                palette.hoverBg.copy(alpha = 0.48f),
+                                (hoverProgress * (1f - activeProgress)).coerceIn(0f, 1f)
+                            )
+
+                            Text(
+                                text = line.text,
+                                color = color,
+                                fontSize = 21.sp,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                lineHeight = 32.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(bg)
+                                    .graphicsLayer {
+                                        alpha = animatedAlpha.coerceIn(0f, 1f)
+                                        scaleX = lineScale
+                                        scaleY = lineScale
+                                        transformOrigin = TransformOrigin(0f, 0.5f)
+                                    }
+                                    .hoverable(interaction)
+                                    .clickable(interactionSource = interaction, indication = null) { onSeek(line.timeMs) }
+                                    .padding(start = 10.dp, end = 24.dp, top = 6.dp, bottom = 6.dp)
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun rememberStaggerModifier(revealed: Boolean, delayMs: Int): Modifier {
+    val alpha by animateFloatAsState(
+        targetValue = if (revealed) 1f else 0f,
+        animationSpec = tween<Float>(durationMillis = 320, delayMillis = delayMs, easing = FastOutSlowInEasing)
+    )
+    val offsetY by animateFloatAsState(
+        targetValue = if (revealed) 0f else 18f,
+        animationSpec = tween<Float>(durationMillis = 340, delayMillis = delayMs, easing = FastOutSlowInEasing)
+    )
+    return Modifier.graphicsLayer {
+        this.alpha = alpha
+        this.translationY = offsetY
     }
 }
 
@@ -2241,28 +2270,42 @@ private fun AboutView(
     hanifAvatar: ImageBitmap?,
     abyyAvatar: ImageBitmap?,
     avatarSize: Dp,
-    onOpenUrl: (String) -> Unit
+    onOpenUrl: (String) -> Unit,
+    onTapVersion: () -> Unit,
+    onTapHanif: () -> Unit,
+    onTapAbyy: () -> Unit
 ) {
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealed = true }
+
+    val cardShape = RoundedCornerShape(14.dp)
+    val heroShape = RoundedCornerShape(16.dp)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
+        // Hero card
         Row(
             modifier = Modifier
+                .then(rememberStaggerModifier(revealed, 0))
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .appShadow(8.dp, heroShape, palette.cardShadow)
+                .clip(heroShape)
                 .background(palette.surfaceBg)
-                .border(1.dp, palette.border, RoundedCornerShape(16.dp))
-                .padding(18.dp),
+                .border(1.dp, palette.border, heroShape)
+                .padding(horizontal = 16.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val iconShape = RoundedCornerShape(12.dp)
             Box(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(42.dp)
+                    .appShadow(6.dp, iconShape, palette.buttonShadow)
+                    .clip(iconShape)
                     .background(palette.accentBg),
                 contentAlignment = Alignment.Center
             ) {
@@ -2270,42 +2313,46 @@ private fun AboutView(
                     Icons.Rounded.MusicNote,
                     contentDescription = null,
                     tint = palette.accentContent,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = APP_NAME,
                     color = palette.primaryText,
-                    fontSize = 22.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp
                 )
-                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Pemutar musik lokal offline yang ringan, minimalis, dan tanpa iklan — porting dari aplikasi Android ke Windows Desktop.",
+                    text = "Pemutar musik lokal offline yang ringan, minimalis, dan tanpa iklan — porting dari versi Android ke Windows Desktop.",
                     color = palette.secondaryText,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
+        // Baris tengah: Kredit Pembuat & Detail Aplikasi
         Row(
             modifier = Modifier
+                .then(rememberStaggerModifier(revealed, 60))
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp))
+                    .appShadow(8.dp, cardShape, palette.cardShadow)
+                    .clip(cardShape)
                     .background(palette.surfaceBg)
-                    .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                    .padding(16.dp)
+                    .border(1.dp, palette.border, cardShape)
+                    .padding(12.dp)
             ) {
                 Text(
                     text = "KREDIT PEMBUAT",
@@ -2314,10 +2361,10 @@ private fun AboutView(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                 ) {
                     CreditRow(
                         avatar = hanifAvatar,
@@ -2325,7 +2372,8 @@ private fun AboutView(
                         name = "Hanif",
                         role = "Kreator, Pengembang & Pemilik Proyek",
                         avatarSize = avatarSize,
-                        palette = palette
+                        palette = palette,
+                        onClick = onTapHanif
                     )
                     HorizontalDivider(thickness = 1.dp, color = palette.border)
                     CreditRow(
@@ -2334,7 +2382,8 @@ private fun AboutView(
                         name = "Abyy",
                         role = "Partner Ngoding, Porting & Desain UI",
                         avatarSize = avatarSize,
-                        palette = palette
+                        palette = palette,
+                        onClick = onTapAbyy
                     )
                 }
             }
@@ -2343,10 +2392,11 @@ private fun AboutView(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(14.dp))
+                    .appShadow(8.dp, cardShape, palette.cardShadow)
+                    .clip(cardShape)
                     .background(palette.surfaceBg)
-                    .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                    .padding(16.dp)
+                    .border(1.dp, palette.border, cardShape)
+                    .padding(12.dp)
             ) {
                 Text(
                     text = "DETAIL APLIKASI",
@@ -2355,28 +2405,36 @@ private fun AboutView(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.8.sp
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    InfoRow(label = "Versi", value = "$APP_VERSION (Portable)", palette = palette)
+                    InfoRow(
+                        label = "Versi",
+                        value = "$APP_VERSION (Portable)",
+                        palette = palette,
+                        onClick = onTapVersion
+                    )
                     InfoRow(label = "Platform", value = "Windows Desktop (JVM 21)", palette = palette)
-                    InfoRow(label = "Format Audio", value = "MP3, M4A, WAV + Lirik .LRC", palette = palette)
+                    InfoRow(label = "Format Audio", value = "MP3, M4A, WAV + .LRC", palette = palette)
                     InfoRow(label = "Mode Tampilan", value = "Glass Blur & OLED Solid", palette = palette)
                     InfoRow(label = "Distribusi", value = "Gratis, Offline & Tanpa Iklan", palette = palette)
                 }
             }
         }
 
+        // Kredit Teknologi grid 2x2 biar hemat tinggi & nggak kepotong
         Column(
             modifier = Modifier
+                .then(rememberStaggerModifier(revealed, 120))
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .appShadow(8.dp, cardShape, palette.cardShadow)
+                .clip(cardShape)
                 .background(palette.surfaceBg)
-                .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .border(1.dp, palette.border, cardShape)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = "KREDIT TEKNOLOGI & LIBRARY",
@@ -2385,20 +2443,35 @@ private fun AboutView(
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.8.sp
             )
-            InfoRow(label = "Bahasa & UI", value = "Kotlin + Compose Multiplatform 1.13", palette = palette)
-            InfoRow(label = "Mesin Audio", value = "OpenJFX Media Player 21", palette = palette)
-            InfoRow(label = "Metadata & Cover", value = "jaudiotagger 3.0.1", palette = palette)
-            InfoRow(label = "Ikon Antarmuka", value = "Material Icons Extended", palette = palette)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Box(modifier = Modifier.weight(1f)) {
+                    InfoRow(label = "Bahasa & UI", value = "Kotlin + Compose 1.13", palette = palette)
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    InfoRow(label = "Mesin Audio", value = "OpenJFX Media 21", palette = palette)
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Box(modifier = Modifier.weight(1f)) {
+                    InfoRow(label = "Metadata & Cover", value = "jaudiotagger 3.0.1", palette = palette)
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    InfoRow(label = "Ikon Antarmuka", value = "Material Icons Ext.", palette = palette)
+                }
+            }
         }
 
+        // Tautan proyek
         Column(
             modifier = Modifier
+                .then(rememberStaggerModifier(revealed, 180))
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .appShadow(8.dp, cardShape, palette.cardShadow)
+                .clip(cardShape)
                 .background(palette.surfaceBg)
-                .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .border(1.dp, palette.border, cardShape)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "TAUTAN PROYEK",
@@ -2415,28 +2488,28 @@ private fun AboutView(
                     label = "Repo Desktop",
                     icon = Icons.Rounded.Code,
                     palette = palette,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 32.dp),
                     onClick = { onOpenUrl(URL_GITHUB_DESKTOP) }
                 )
                 PillTextButton(
                     label = "Repo Android",
                     icon = Icons.Rounded.OpenInNew,
                     palette = palette,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 32.dp),
                     onClick = { onOpenUrl(URL_GITHUB_ANDROID) }
                 )
                 PillTextButton(
                     label = "Lapor Bug",
                     icon = Icons.Rounded.BugReport,
                     palette = palette,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 32.dp),
                     onClick = { onOpenUrl(URL_GITHUB_ISSUES) }
                 )
                 PillTextButton(
                     label = "Trakteer",
                     icon = Icons.Rounded.Favorite,
                     palette = palette,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 32.dp),
                     onClick = { onOpenUrl(URL_TRAKTEER) }
                 )
             }
@@ -2446,7 +2519,9 @@ private fun AboutView(
             text = "Dibuat bareng Hanif & Abyy buat dengerin lagu offline dengan nyaman • $APP_NAME v$APP_VERSION",
             color = palette.mutedText,
             fontSize = 11.sp,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier
+                .then(rememberStaggerModifier(revealed, 230))
+                .padding(start = 2.dp, bottom = 2.dp)
         )
     }
 }
@@ -2458,15 +2533,49 @@ private fun CreditRow(
     name: String,
     role: String,
     avatarSize: Dp,
-    palette: AppPalette
+    palette: AppPalette,
+    onClick: () -> Unit
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+
+    val hoverProgress by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium)
+    )
+
+    val rowShape = RoundedCornerShape(12.dp)
+    val avatarShape = RoundedCornerShape(12.dp)
+    val bg = lerp(Color.Transparent, palette.hoverBg.copy(alpha = 0.55f), hoverProgress.coerceIn(0f, 1f))
+    val borderColor = lerp(Color.Transparent, palette.selectedBorder.copy(alpha = 0.6f), hoverProgress.coerceIn(0f, 1f))
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(rowShape)
+            .background(bg)
+            .border(1.dp, borderColor, rowShape)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(
             modifier = Modifier
                 .size(avatarSize)
-                .clip(RoundedCornerShape(14.dp))
+                .appShadow(4.dp, avatarShape, palette.buttonShadow)
+                .clip(avatarShape)
                 .background(palette.selectedBg)
-                .border(1.dp, palette.border, RoundedCornerShape(14.dp)),
+                .border(1.dp, lerp(palette.border, palette.primaryText.copy(alpha = 0.6f), hoverProgress.coerceIn(0f, 1f)), avatarShape),
             contentAlignment = Alignment.Center
         ) {
             if (avatar != null) {
@@ -2478,26 +2587,86 @@ private fun CreditRow(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(fallbackIcon, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(26.dp))
+                Icon(fallbackIcon, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(22.dp))
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(name, color = palette.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(role, color = palette.secondaryText, fontSize = 11.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                color = palette.primaryText,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = role,
+                color = lerp(palette.secondaryText, palette.primaryText, hoverProgress.coerceIn(0f, 1f) * 0.4f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, palette: AppPalette) {
+private fun InfoRow(
+    label: String,
+    value: String,
+    palette: AppPalette,
+    onClick: (() -> Unit)? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+
+    val hoverProgress by animateFloatAsState(
+        targetValue = if (onClick != null && hovered) 1f else 0f,
+        animationSpec = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (onClick != null && pressed) 0.97f else 1f,
+        animationSpec = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
+    )
+
+    val rowModifier = if (onClick != null) {
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(6.dp))
+            .background(lerp(Color.Transparent, palette.hoverBg.copy(alpha = 0.5f), hoverProgress.coerceIn(0f, 1f)))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+    } else {
+        Modifier.fillMaxWidth().padding(vertical = 1.dp)
+    }
+
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = rowModifier,
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = palette.mutedText, fontSize = 12.sp)
-        Text(value, color = palette.primaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text = label,
+            color = palette.mutedText,
+            fontSize = 11.5.sp,
+            maxLines = 1
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = value,
+            color = lerp(palette.primaryText, palette.accentBg, hoverProgress.coerceIn(0f, 1f)),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -2522,7 +2691,8 @@ private fun FloatingCapsulePlayer(
     onVolumeChange: (Double) -> Unit,
     onToggleMute: () -> Unit,
     onToggleLyrics: () -> Unit,
-    onEditCurrent: () -> Unit
+    onEditCurrent: () -> Unit,
+    onAddCurrentToPlaylist: () -> Unit
 ) {
     var isSeeking by remember { mutableStateOf(false) }
     var seekFraction by remember { mutableStateOf(0f) }
@@ -2550,7 +2720,10 @@ private fun FloatingCapsulePlayer(
 
     val shape = RoundedCornerShape(22.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth().height(102.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(98.dp)
+            .appShadow(14.dp, shape, palette.capsuleShadow),
         shape = shape,
         color = palette.capsuleBg,
         border = BorderStroke(1.dp, palette.border)
@@ -2560,13 +2733,15 @@ private fun FloatingCapsulePlayer(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.width(248.dp),
+                modifier = Modifier.width(256.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val thumbShape = RoundedCornerShape(10.dp)
                 Box(
                     modifier = Modifier
                         .size(50.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .appShadow(5.dp, thumbShape, palette.buttonShadow)
+                        .clip(thumbShape)
                         .background(palette.surfaceBg),
                     contentAlignment = Alignment.Center
                 ) {
@@ -2594,7 +2769,7 @@ private fun FloatingCapsulePlayer(
                         }
                     }
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 AnimatedContent(
                     targetState = Triple(track?.file?.absolutePath, track?.title, track?.artist),
                     modifier = Modifier.weight(1f),
@@ -2626,19 +2801,29 @@ private fun FloatingCapsulePlayer(
                     }
                 }
                 if (track != null) {
+                    Spacer(Modifier.width(2.dp))
+                    CapsuleIconButton(
+                        icon = Icons.Rounded.PlaylistAdd,
+                        contentDescription = "Tambah ke Playlist",
+                        palette = palette,
+                        size = 27.dp,
+                        iconSize = 16.dp,
+                        onClick = onAddCurrentToPlaylist
+                    )
+                    Spacer(Modifier.width(2.dp))
                     CapsuleIconButton(
                         icon = Icons.Rounded.Edit,
                         contentDescription = "Edit Metadata",
                         palette = palette,
-                        size = 28.dp,
-                        iconSize = 15.dp,
+                        size = 27.dp,
+                        iconSize = 14.dp,
                         onClick = onEditCurrent
                     )
                 }
             }
 
             Column(
-                modifier = Modifier.weight(1f).padding(horizontal = 18.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -2670,6 +2855,7 @@ private fun FloatingCapsulePlayer(
                                 scaleX = playScale
                                 scaleY = playScale
                             }
+                            .appShadow(if (playPressed) 2.dp else 8.dp, CircleShape, palette.buttonShadow)
                             .clip(CircleShape)
                             .background(playBg)
                             .border(
@@ -2723,7 +2909,7 @@ private fun FloatingCapsulePlayer(
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(22.dp),
@@ -2735,6 +2921,7 @@ private fun FloatingCapsulePlayer(
                         ),
                         color = palette.secondaryText,
                         fontSize = 10.sp,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         modifier = Modifier.width(36.dp)
                     )
                     ThinSlider(
@@ -2757,13 +2944,14 @@ private fun FloatingCapsulePlayer(
                         text = LrcParser.formatTime(durationMs),
                         color = palette.secondaryText,
                         fontSize = 10.sp,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         modifier = Modifier.width(38.dp).padding(start = 8.dp)
                     )
                 }
             }
 
             Row(
-                modifier = Modifier.width(184.dp),
+                modifier = Modifier.width(180.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
@@ -2772,27 +2960,27 @@ private fun FloatingCapsulePlayer(
                     contentDescription = "Lirik",
                     palette = palette,
                     active = isLyricsOpen,
-                    size = 34.dp,
+                    size = 32.dp,
                     iconSize = 18.dp,
                     onClick = onToggleLyrics
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 CapsuleIconButton(
                     icon = if (volume <= 0.01) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                     contentDescription = "Volume",
                     palette = palette,
-                    size = 34.dp,
+                    size = 32.dp,
                     iconSize = 18.dp,
                     onClick = onToggleMute
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 ThinSlider(
                     value = volume.toFloat().coerceIn(0f, 1f),
                     onValueChange = { onVolumeChange(it.toDouble()) },
                     activeColor = palette.primaryText,
                     inactiveColor = palette.border,
                     thumbColor = palette.primaryText,
-                    modifier = Modifier.width(96.dp)
+                    modifier = Modifier.width(94.dp)
                 )
             }
         }
@@ -2826,6 +3014,7 @@ private fun EditMetadataModal(
             unfocusedLabelColor = palette.secondaryText,
             cursorColor = palette.primaryText
         )
+        val modalShape = RoundedCornerShape(18.dp)
 
         Box(
             modifier = Modifier
@@ -2856,9 +3045,10 @@ private fun EditMetadataModal(
                             )
                     )
                     .width(400.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .appShadow(20.dp, modalShape, palette.capsuleShadow)
+                    .clip(modalShape)
                     .background(palette.dialogBg)
-                    .border(1.dp, palette.selectedBorder.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+                    .border(1.dp, palette.selectedBorder.copy(alpha = 0.65f), modalShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -2921,10 +3111,418 @@ private fun EditMetadataModal(
 }
 
 @Composable
+private fun AddToPlaylistModal(
+    visible: Boolean,
+    track: DesktopTrack?,
+    playlists: List<DesktopPlaylist>,
+    palette: AppPalette,
+    onDismiss: () -> Unit,
+    onTogglePlaylist: (playlistId: String, track: DesktopTrack) -> Unit,
+    onRequestCreateNew: (track: DesktopTrack) -> Unit
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible && track != null,
+        enter = fadeIn(animationSpec = tween<Float>(180, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween<Float>(160, easing = FastOutSlowInEasing))
+    ) {
+        val current = track ?: return@AnimatedVisibility
+        val modalShape = RoundedCornerShape(18.dp)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x99000000))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .animateEnterExit(
+                        enter = fadeIn(animationSpec = tween<Float>(180)) +
+                            scaleIn(
+                                animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 420f),
+                                initialScale = 0.92f
+                            ) +
+                            slideInVertically(
+                                animationSpec = tween<IntOffset>(200, easing = FastOutSlowInEasing)
+                            ) { it / 16 },
+                        exit = fadeOut(animationSpec = tween<Float>(140)) +
+                            scaleOut(
+                                animationSpec = tween<Float>(140, easing = FastOutSlowInEasing),
+                                targetScale = 0.94f
+                            )
+                    )
+                    .width(400.dp)
+                    .appShadow(20.dp, modalShape, palette.capsuleShadow)
+                    .clip(modalShape)
+                    .background(palette.dialogBg)
+                    .border(1.dp, palette.selectedBorder.copy(alpha = 0.65f), modalShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Tambah ke Playlist",
+                        color = palette.primaryText,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${current.title} • ${current.artist}",
+                        color = palette.secondaryText,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (playlists.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surfaceBg)
+                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                            .padding(vertical = 20.dp, horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Belum ada playlist nih. Bikin dulu yuk!",
+                            color = palette.secondaryText,
+                            fontSize = 12.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(playlists, key = { it.id }) { pl ->
+                            val isMember = current.file.absolutePath in pl.trackPaths
+                            val itemInteraction = remember { MutableInteractionSource() }
+                            val hovered by itemInteraction.collectIsHoveredAsState()
+                            val activeProg by animateFloatAsState(
+                                targetValue = if (isMember) 1f else 0f,
+                                animationSpec = tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
+                            )
+                            val hoverProg by animateFloatAsState(
+                                targetValue = if (hovered) 1f else 0f,
+                                animationSpec = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
+                            )
+                            val itemShape = RoundedCornerShape(10.dp)
+                            val bg = lerp(
+                                lerp(palette.surfaceBg, palette.hoverBg, hoverProg * (1f - activeProg)),
+                                palette.selectedBg,
+                                activeProg
+                            )
+                            val borderColor = lerp(
+                                lerp(palette.border, palette.selectedBorder, hoverProg * (1f - activeProg)),
+                                palette.primaryText.copy(alpha = 0.75f),
+                                activeProg
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(itemShape)
+                                    .background(bg)
+                                    .border(1.dp, borderColor, itemShape)
+                                    .hoverable(itemInteraction)
+                                    .clickable(interactionSource = itemInteraction, indication = null) {
+                                        onTogglePlaylist(pl.id, current)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.QueueMusic,
+                                    contentDescription = null,
+                                    tint = if (isMember) palette.primaryText else palette.secondaryText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pl.name,
+                                        color = palette.primaryText,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isMember) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${pl.trackPaths.size} lagu",
+                                        color = palette.mutedText,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isMember) palette.accentBg else Color.Transparent)
+                                        .border(
+                                            1.dp,
+                                            if (isMember) palette.accentBg else palette.border,
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isMember) {
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = palette.accentContent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PillTextButton(
+                        label = "Playlist Baru",
+                        icon = Icons.Rounded.Add,
+                        palette = palette,
+                        onClick = { onRequestCreateNew(current) }
+                    )
+                    DialogButton(
+                        label = "Selesai",
+                        isPrimary = true,
+                        palette = palette,
+                        onClick = onDismiss
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistFormModal(
+    visible: Boolean,
+    editingPlaylist: DesktopPlaylist?,
+    palette: AppPalette,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween<Float>(180, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween<Float>(160, easing = FastOutSlowInEasing))
+    ) {
+        var name by remember(visible, editingPlaylist?.id) {
+            mutableStateOf(editingPlaylist?.name ?: "")
+        }
+        val canSubmit = name.trim().isNotEmpty()
+        val isRename = editingPlaylist != null
+
+        val fieldColors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = palette.primaryText,
+            unfocusedBorderColor = palette.border,
+            focusedTextColor = palette.primaryText,
+            unfocusedTextColor = palette.primaryText,
+            focusedLabelColor = palette.primaryText,
+            unfocusedLabelColor = palette.secondaryText,
+            cursorColor = palette.primaryText
+        )
+        val modalShape = RoundedCornerShape(18.dp)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x99000000))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .animateEnterExit(
+                        enter = fadeIn(animationSpec = tween<Float>(180)) +
+                            scaleIn(
+                                animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 420f),
+                                initialScale = 0.92f
+                            ) +
+                            slideInVertically(
+                                animationSpec = tween<IntOffset>(200, easing = FastOutSlowInEasing)
+                            ) { it / 16 },
+                        exit = fadeOut(animationSpec = tween<Float>(140)) +
+                            scaleOut(
+                                animationSpec = tween<Float>(140, easing = FastOutSlowInEasing),
+                                targetScale = 0.94f
+                            )
+                    )
+                    .width(380.dp)
+                    .appShadow(20.dp, modalShape, palette.capsuleShadow)
+                    .clip(modalShape)
+                    .background(palette.dialogBg)
+                    .border(1.dp, palette.selectedBorder.copy(alpha = 0.65f), modalShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = if (isRename) "Ubah Nama Playlist" else "Buat Playlist Baru",
+                    color = palette.primaryText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nama Playlist") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DialogButton(
+                        label = "Batal",
+                        isPrimary = false,
+                        palette = palette,
+                        onClick = onDismiss
+                    )
+                    DialogButton(
+                        label = if (isRename) "Simpan" else "Buat",
+                        isPrimary = true,
+                        enabled = canSubmit,
+                        palette = palette,
+                        onClick = { if (canSubmit) onConfirm(name) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDeletePlaylistModal(
+    visible: Boolean,
+    playlist: DesktopPlaylist?,
+    palette: AppPalette,
+    onDismiss: () -> Unit,
+    onConfirmDelete: (DesktopPlaylist) -> Unit
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible && playlist != null,
+        enter = fadeIn(animationSpec = tween<Float>(180, easing = FastOutSlowInEasing)),
+        exit = fadeOut(animationSpec = tween<Float>(160, easing = FastOutSlowInEasing))
+    ) {
+        val current = playlist ?: return@AnimatedVisibility
+        val modalShape = RoundedCornerShape(18.dp)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x99000000))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .animateEnterExit(
+                        enter = fadeIn(animationSpec = tween<Float>(180)) +
+                            scaleIn(
+                                animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 420f),
+                                initialScale = 0.92f
+                            ) +
+                            slideInVertically(
+                                animationSpec = tween<IntOffset>(200, easing = FastOutSlowInEasing)
+                            ) { it / 16 },
+                        exit = fadeOut(animationSpec = tween<Float>(140)) +
+                            scaleOut(
+                                animationSpec = tween<Float>(140, easing = FastOutSlowInEasing),
+                                targetScale = 0.94f
+                            )
+                    )
+                    .width(380.dp)
+                    .appShadow(20.dp, modalShape, palette.capsuleShadow)
+                    .clip(modalShape)
+                    .background(palette.dialogBg)
+                    .border(1.dp, Color(0x88E06C75), modalShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Hapus Playlist?",
+                    color = palette.primaryText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Playlist '${current.name}' (${current.trackPaths.size} lagu) bakal dihapus dari daftar. File musik di laptop kamu tetep aman kok.",
+                    color = palette.secondaryText,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DialogButton(
+                        label = "Batal",
+                        isPrimary = false,
+                        palette = palette,
+                        onClick = onDismiss
+                    )
+                    DialogButton(
+                        label = "Hapus",
+                        isPrimary = false,
+                        isDanger = true,
+                        palette = palette,
+                        onClick = { onConfirmDelete(current) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DialogButton(
     label: String,
     isPrimary: Boolean,
     palette: AppPalette,
+    isDanger: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -2932,25 +3530,33 @@ private fun DialogButton(
     val pressed by interaction.collectIsPressedAsState()
 
     val hoverProgress by animateFloatAsState(
-        targetValue = if (hovered) 1f else 0f,
+        targetValue = if (enabled && hovered) 1f else 0f,
         animationSpec = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
     )
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
+        targetValue = if (enabled && pressed) 0.94f else 1f,
         animationSpec = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
     )
 
-    val bg = if (isPrimary) {
-        lerp(palette.accentBg, Color(0xFFDCDCE6), hoverProgress.coerceIn(0f, 1f))
-    } else {
-        lerp(palette.selectedBg, palette.hoverBg, hoverProgress.coerceIn(0f, 1f))
+    val bg = when {
+        !enabled -> palette.surfaceBg.copy(alpha = 0.55f)
+        isDanger -> lerp(Color(0xFF422026), Color(0xFF6B2A34), hoverProgress.coerceIn(0f, 1f))
+        isPrimary -> lerp(palette.accentBg, Color(0xFFDCDCE6), hoverProgress.coerceIn(0f, 1f))
+        else -> lerp(palette.selectedBg, palette.hoverBg, hoverProgress.coerceIn(0f, 1f))
     }
-    val fg = if (isPrimary) palette.accentContent else palette.primaryText
-    val borderColor = if (isPrimary) {
-        Color.Transparent
-    } else {
-        lerp(palette.selectedBorder, palette.primaryText.copy(alpha = 0.7f), hoverProgress.coerceIn(0f, 1f))
+    val fg = when {
+        !enabled -> palette.mutedText
+        isDanger -> Color(0xFFFFA3AD)
+        isPrimary -> palette.accentContent
+        else -> palette.primaryText
     }
+    val borderColor = when {
+        !enabled -> palette.border.copy(alpha = 0.5f)
+        isDanger -> lerp(Color(0xAAE06C75), Color(0xFFFF8F9B), hoverProgress.coerceIn(0f, 1f))
+        isPrimary -> Color.Transparent
+        else -> lerp(palette.selectedBorder, palette.primaryText.copy(alpha = 0.7f), hoverProgress.coerceIn(0f, 1f))
+    }
+    val btnShape = RoundedCornerShape(10.dp)
 
     Box(
         modifier = Modifier
@@ -2960,11 +3566,17 @@ private fun DialogButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(10.dp))
+            .appShadow(if (enabled && !pressed) 5.dp else 0.dp, btnShape, palette.buttonShadow)
+            .clip(btnShape)
             .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .border(1.dp, borderColor, btnShape)
             .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            )
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) {
