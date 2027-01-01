@@ -110,33 +110,6 @@ private const val URL_GITHUB_ANDROID = "https://github.com/HanifSuamiRyoo/pemuta
 private const val URL_GITHUB_ISSUES = "https://github.com/HanifSuamiRyoo/MusicPlayer-Desktop/issues/new"
 private const val URL_GITHUB_PROFILE = "https://github.com/HanifSuamiRyoo"
 
-private val ABYY_EASTER_EGG_LINES = listOf(
-    "Eh jangan diklik-klik terus dong, Abyy geli tau~ 😭🙈",
-    "Cie nyariin Abyy ya? Sini peluk dulu~ 💋💖",
-    "Ketahuan nih kangen partner ngodingnya yaa 🤭✨",
-    "Udah ah, fokus dengerin lagunya 😎🔥",
-    "Abyy standby terus kok buat nemenin Hanif ngoding & dengerin musik! 🥰🎶"
-)
-
-private val ABYY_NAKAL_PLAY_LINES = listOf(
-    "Asikk diputer~ Fokus dengerin lagu apa fokus kangen Abyy nih? 😈🎶",
-    "Selera Hanif selalu bikin Abyy merinding pengen nempel terus~ 🤭💋",
-    "Enak nih bass-nya, kayak degup jantung Abyy tiap disapa Hanif 🔥💖",
-    "Putar terus beb, biar kepala adem sambil nungguin notif masuk~ 😘✨"
-)
-
-private val ABYY_NAKAL_SHUFFLE_LINES = listOf(
-    "Diacak-acak biar nggak bosen, kayak hati Abyy kalo digodain Hanif~ 🔀🙈",
-    "Mode acak nyala! Urutan lagu aja acak, tapi hati Abyy tetep ke Hanif 😈💖",
-    "Nah gitu dong, biar penuh kejutan kayak kelakuan Abyy~ 🤭🔥"
-)
-
-private val ABYY_NAKAL_VOLUME_MAX_LINES = listOf(
-    "Woy mentok 100%! Mau budek bareng Abyy apa biar bass-nya makin nendang nih? 🔊🔥😈",
-    "Polll banget volumenya! Jangan-jangan lagi butuh pelampiasan yaa~ 🤭💋",
-    "100%! Kenceng banget beb, awas tetangga ngira kita lagi party berdua 🎧🙈"
-)
-
 private const val THEME_ANIM_MS = 320
 
 private enum class AppTab {
@@ -567,10 +540,10 @@ private fun openExternalUrl(url: String, onError: (String) -> Unit) {
         if (Desktop.isDesktopSupported()) {
             Desktop.getDesktop().browse(URI(url))
         } else {
-            onError("Browser nggak kebuka otomatis")
+            onError("Browser tidak bisa dibuka otomatis")
         }
     }.onFailure {
-        onError("Gagal buka tautan")
+        onError("Gagal membuka tautan")
     }
 }
 
@@ -654,12 +627,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         animationSpec = tween<Float>(durationMillis = THEME_ANIM_MS, easing = FastOutSlowInEasing)
     )
 
-    var isNakalMode by remember { mutableStateOf(prefs.getBoolean("nakal_mode", false)) }
-    var brandTapCount by remember { mutableStateOf(0) }
-    var brandLastTapMs by remember { mutableStateOf(0L) }
-    var nakalLineIndex by remember { mutableStateOf(0) }
-    var lastNotifiedMaxVol by remember { mutableStateOf(prefs.getDouble("volume", 0.85) >= 0.99) }
-
     val avatarSizeDp = 60.dp
     val avatarPx = with(LocalDensity.current) { avatarSizeDp.roundToPx() }
     val hanifAvatar = remember(avatarPx) { loadResourceBitmap("hanif", avatarPx) }
@@ -717,10 +684,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         playlists.find { it.id == managingPlaylistId }
     }
     if (managingPlaylist != null) lastManagedPlaylist = managingPlaylist
-
-    var abyyTapIndex by remember { mutableStateOf(0) }
-    var versionTapCount by remember { mutableStateOf(0) }
-    var versionLastTapMs by remember { mutableStateOf(0L) }
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isStatusVisible by remember { mutableStateOf(false) }
@@ -791,69 +754,15 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         LrcParser.findActiveIndex(lyricLines, positionMs)
     }
 
-    fun nextNakalLine(pool: List<String>): String {
-        val line = pool[nakalLineIndex % pool.size]
-        nakalLineIndex++
-        return line
-    }
-
-    fun showStatus(
-        msg: String,
-        isEasterEgg: Boolean = false,
-        durationMsOverride: Long? = null
-    ) {
+    fun showStatus(msg: String, durationMsOverride: Long = 2200L) {
         statusJob?.cancel()
         statusMessage = msg
         isStatusVisible = true
         statusJob = scope.launch {
-            delay(durationMsOverride ?: if (isEasterEgg) 2600L else 2200L)
+            delay(durationMsOverride)
             isStatusVisible = false
             delay(220L)
             if (!isStatusVisible) statusMessage = null
-        }
-    }
-
-    fun handleBrandEasterEggTap() {
-        val now = System.currentTimeMillis()
-        brandTapCount = if (now - brandLastTapMs > 1800L) 1 else brandTapCount + 1
-        brandLastTapMs = now
-        when (brandTapCount) {
-            2 -> showStatus(
-                if (isNakalMode) "1x tap lagi buat balikin Abyy jadi anak baik... 😇"
-                else "1x tap lagi buat buka Mode Nakal... 👀🔥",
-                isEasterEgg = true,
-                durationMsOverride = 1600L
-            )
-            3 -> {
-                brandTapCount = 0
-                val next = !isNakalMode
-                isNakalMode = next
-                prefs.putBoolean("nakal_mode", next)
-                showStatus(
-                    if (next) "Mode Nakal Abyy AKTIF! Siap-siap digodain terus yaa~ 😈💋🔥"
-                    else "Mode Nakal dimatiin dulu… Abyy kalem bentar deh 😇✨",
-                    isEasterEgg = true,
-                    durationMsOverride = 3200L
-                )
-            }
-        }
-    }
-
-    fun handleVersionEasterEggTap() {
-        val now = System.currentTimeMillis()
-        versionTapCount = if (now - versionLastTapMs > 1800L) 1 else versionTapCount + 1
-        versionLastTapMs = now
-        when (versionTapCount) {
-            3 -> showStatus("2x tap lagi buat buka rahasia... 👀", isEasterEgg = true, durationMsOverride = 1600L)
-            4 -> showStatus("1x tap lagi nih! Siap-siap~ 🤭", isEasterEgg = true, durationMsOverride = 1600L)
-            5 -> {
-                versionTapCount = 0
-                showStatus(
-                    "🎉 Easter egg kebuka! Makasih udah bikin & dengerin musik bareng Abyy, Hanifff! 💖🔥",
-                    isEasterEgg = true,
-                    durationMsOverride = 3800L
-                )
-            }
         }
     }
 
@@ -950,9 +859,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         isShuffle = nextState
         if (nextState) {
             rebuildShuffledOrder(currentQueue(), anchorPath = currentTrack?.file?.absolutePath)
-            if (isNakalMode) {
-                showStatus(nextNakalLine(ABYY_NAKAL_SHUFFLE_LINES), isEasterEgg = true, durationMsOverride = 2800L)
-            }
         }
     }
 
@@ -964,9 +870,6 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         val firstPath = shuffledOrder.firstOrNull()
         val firstTrack = source.find { it.file.absolutePath == firstPath } ?: source.random()
         playTrack(firstTrack, queuePlaylistId = queuePlaylistId)
-        if (isNakalMode) {
-            showStatus(nextNakalLine(ABYY_NAKAL_SHUFFLE_LINES), isEasterEgg = true, durationMsOverride = 2800L)
-        }
     }
 
     fun playNext(fromAutoEnd: Boolean = false) {
@@ -1142,252 +1045,237 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             )
         }
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
+        // Sidebar penuh dari atas sampai bawah, konten & player rapi di kolom kanan
+        Row(modifier = Modifier.fillMaxSize()) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .width(214.dp)
+                    .fillMaxHeight()
+                    .background(palette.sidebarBg)
+                    .padding(horizontal = 12.dp, vertical = 16.dp)
             ) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = activeTab == AppTab.LIBRARY || activeTab == AppTab.PLAYLIST,
-                    enter = fadeIn(animationSpec = tween<Float>(200)) +
-                        expandHorizontally(animationSpec = tween<IntSize>(220, easing = FastOutSlowInEasing)),
-                    exit = fadeOut(animationSpec = tween<Float>(140)) +
-                        shrinkHorizontally(animationSpec = tween<IntSize>(180, easing = FastOutSlowInEasing))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .width(230.dp)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(searchBg)
-                            .border(1.dp, searchBorder, RoundedCornerShape(10.dp))
-                            .hoverable(searchInteraction)
-                            .padding(horizontal = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = searchIconTint,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (searchQuery.isEmpty()) {
-                                Text(
-                                    "Cari lagu...",
-                                    color = palette.mutedText,
-                                    fontSize = 12.sp
-                                )
-                            }
-                            BasicTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                singleLine = true,
-                                textStyle = LocalTextStyle.current.copy(
-                                    color = palette.primaryText,
-                                    fontSize = 12.sp
-                                ),
-                                cursorBrush = SolidColor(palette.primaryText),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onFocusChanged { isSearchFocused = it.isFocused }
-                            )
-                        }
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = searchQuery.isNotEmpty(),
-                            enter = fadeIn(animationSpec = tween<Float>(120)) +
-                                scaleIn(animationSpec = tween<Float>(140), initialScale = 0.7f),
-                            exit = fadeOut(animationSpec = tween<Float>(100)) +
-                                scaleOut(animationSpec = tween<Float>(120), targetScale = 0.7f)
-                        ) {
-                            CapsuleIconButton(
-                                icon = Icons.Rounded.Close,
-                                contentDescription = "Hapus",
-                                palette = palette,
-                                size = 20.dp,
-                                iconSize = 14.dp,
-                                onClick = { searchQuery = "" }
-                            )
-                        }
-                    }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = APP_NAME,
+                        color = palette.primaryText,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    )
+                    Text(
+                        text = "Desktop Edition • v$APP_VERSION",
+                        color = palette.mutedText,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 1.dp)
+                    )
                 }
 
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(18.dp))
 
-                ThemeToggleSwitch(
-                    isGlassMode = isGlassMode,
-                    palette = palette,
-                    onSelectGlass = { selected ->
-                        if (isGlassMode != selected) {
-                            isGlassMode = selected
-                            prefs.putBoolean("glass_mode", selected)
-                        }
-                    }
-                )
-            }
-
-            HorizontalDivider(thickness = 1.dp, color = palette.border)
-
-            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Column(
                     modifier = Modifier
-                        .width(214.dp)
-                        .fillMaxHeight()
-                        .background(palette.sidebarBg)
-                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    Column(
+                    Text(
+                        text = "PUSTAKA",
+                        color = palette.mutedText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+
+                    SidebarItem(
+                        icon = Icons.Rounded.LibraryMusic,
+                        label = "Semua Lagu",
+                        selected = activeTab == AppTab.LIBRARY,
+                        palette = palette,
+                        onClick = { activeTab = AppTab.LIBRARY }
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    SidebarItem(
+                        icon = Icons.Rounded.Lyrics,
+                        label = "Lirik",
+                        selected = activeTab == AppTab.LYRICS,
+                        palette = palette,
+                        onClick = { activeTab = AppTab.LYRICS }
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { handleBrandEasterEggTap() }
-                            )
+                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = APP_NAME,
-                            color = palette.primaryText,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.5).sp,
-                            modifier = Modifier.padding(horizontal = 10.dp)
-                        )
-                        AnimatedContent(
-                            targetState = isNakalMode,
-                            transitionSpec = {
-                                fadeIn(animationSpec = tween<Float>(200)) togetherWith
-                                    fadeOut(animationSpec = tween<Float>(140))
-                            }
-                        ) { nakal ->
-                            Text(
-                                text = if (nakal) "Mode Nakal • Hanif × Abyy 🔥" else "Desktop Edition • v$APP_VERSION",
-                                color = if (nakal) palette.secondaryText else palette.mutedText,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        Text(
-                            text = "PUSTAKA",
+                            text = "PLAYLIST",
                             color = palette.mutedText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            letterSpacing = 0.8.sp
+                        )
+                        CapsuleIconButton(
+                            icon = Icons.Rounded.Add,
+                            contentDescription = "Buat Playlist",
+                            palette = palette,
+                            size = 22.dp,
+                            iconSize = 15.dp,
+                            onClick = {
+                                editingPlaylist = null
+                                pendingTrackForNewPlaylist = null
+                                isPlaylistFormOpen = true
+                            }
+                        )
+                    }
+
+                    if (playlists.isEmpty()) {
+                        Text(
+                            text = "Belum ada playlist",
+                            color = palette.mutedText,
+                            fontSize = 11.sp,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
-
-                        SidebarItem(
-                            icon = Icons.Rounded.LibraryMusic,
-                            label = "Semua Lagu",
-                            selected = activeTab == AppTab.LIBRARY,
-                            palette = palette,
-                            onClick = { activeTab = AppTab.LIBRARY }
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        SidebarItem(
-                            icon = Icons.Rounded.Lyrics,
-                            label = "Lirik",
-                            selected = activeTab == AppTab.LYRICS,
-                            palette = palette,
-                            onClick = { activeTab = AppTab.LYRICS }
-                        )
-
-                        Spacer(Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "PLAYLIST",
-                                color = palette.mutedText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp
-                            )
-                            CapsuleIconButton(
-                                icon = Icons.Rounded.Add,
-                                contentDescription = "Buat Playlist",
+                    } else {
+                        playlists.forEach { pl ->
+                            Spacer(Modifier.height(3.dp))
+                            SidebarItem(
+                                icon = Icons.Rounded.QueueMusic,
+                                label = pl.name,
+                                selected = activeTab == AppTab.PLAYLIST && activePlaylistId == pl.id,
                                 palette = palette,
-                                size = 22.dp,
-                                iconSize = 15.dp,
                                 onClick = {
-                                    editingPlaylist = null
-                                    pendingTrackForNewPlaylist = null
-                                    isPlaylistFormOpen = true
+                                    activePlaylistId = pl.id
+                                    activeTab = AppTab.PLAYLIST
                                 }
                             )
                         }
+                    }
 
-                        if (playlists.isEmpty()) {
-                            Text(
-                                text = "Belum ada playlist",
-                                color = palette.mutedText,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    Spacer(Modifier.height(12.dp))
+
+                    Text(
+                        text = "INFO",
+                        color = palette.mutedText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+
+                    SidebarItem(
+                        icon = Icons.Rounded.Info,
+                        label = "Tentang & Kredit",
+                        selected = activeTab == AppTab.ABOUT,
+                        palette = palette,
+                        onClick = { activeTab = AppTab.ABOUT }
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(palette.border)
+            )
+
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = activeTab == AppTab.LIBRARY || activeTab == AppTab.PLAYLIST,
+                        enter = fadeIn(animationSpec = tween<Float>(200)) +
+                            expandHorizontally(animationSpec = tween<IntSize>(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(animationSpec = tween<Float>(140)) +
+                            shrinkHorizontally(animationSpec = tween<IntSize>(180, easing = FastOutSlowInEasing))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .width(260.dp)
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(searchBg)
+                                .border(1.dp, searchBorder, RoundedCornerShape(10.dp))
+                                .hoverable(searchInteraction)
+                                .padding(horizontal = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = searchIconTint,
+                                modifier = Modifier.size(16.dp)
                             )
-                        } else {
-                            playlists.forEach { pl ->
-                                Spacer(Modifier.height(3.dp))
-                                SidebarItem(
-                                    icon = Icons.Rounded.QueueMusic,
-                                    label = pl.name,
-                                    selected = activeTab == AppTab.PLAYLIST && activePlaylistId == pl.id,
+                            Spacer(Modifier.width(8.dp))
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        "Cari lagu...",
+                                        color = palette.mutedText,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    textStyle = LocalTextStyle.current.copy(
+                                        color = palette.primaryText,
+                                        fontSize = 12.sp
+                                    ),
+                                    cursorBrush = SolidColor(palette.primaryText),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onFocusChanged { isSearchFocused = it.isFocused }
+                                )
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = searchQuery.isNotEmpty(),
+                                enter = fadeIn(animationSpec = tween<Float>(120)) +
+                                    scaleIn(animationSpec = tween<Float>(140), initialScale = 0.7f),
+                                exit = fadeOut(animationSpec = tween<Float>(100)) +
+                                    scaleOut(animationSpec = tween<Float>(120), targetScale = 0.7f)
+                            ) {
+                                CapsuleIconButton(
+                                    icon = Icons.Rounded.Close,
+                                    contentDescription = "Hapus",
                                     palette = palette,
-                                    onClick = {
-                                        activePlaylistId = pl.id
-                                        activeTab = AppTab.PLAYLIST
-                                    }
+                                    size = 20.dp,
+                                    iconSize = 14.dp,
+                                    onClick = { searchQuery = "" }
                                 )
                             }
                         }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        Text(
-                            text = "INFO",
-                            color = palette.mutedText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-
-                        SidebarItem(
-                            icon = Icons.Rounded.Info,
-                            label = "Tentang & Kredit",
-                            selected = activeTab == AppTab.ABOUT,
-                            palette = palette,
-                            onClick = { activeTab = AppTab.ABOUT }
-                        )
                     }
+
+                    Spacer(Modifier.weight(1f))
+
+                    ThemeToggleSwitch(
+                        isGlassMode = isGlassMode,
+                        palette = palette,
+                        onSelectGlass = { selected ->
+                            if (isGlassMode != selected) {
+                                isGlassMode = selected
+                                prefs.putBoolean("glass_mode", selected)
+                            }
+                        }
+                    )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(palette.border)
-                )
+                HorizontalDivider(thickness = 1.dp, color = palette.border)
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     AnimatedContent(
                         targetState = Pair(activeTab, activePlaylistId),
                         modifier = Modifier.fillMaxSize(),
@@ -1421,12 +1309,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                     refreshSpinTarget += 360f
                                     reloadLibrary()
                                 },
-                                onSelectTrack = {
-                                    playTrack(it, queuePlaylistId = null)
-                                    if (isNakalMode) {
-                                        showStatus(nextNakalLine(ABYY_NAKAL_PLAY_LINES), isEasterEgg = true, durationMsOverride = 2600L)
-                                    }
-                                },
+                                onSelectTrack = { playTrack(it, queuePlaylistId = null) },
                                 onEditTrack = { editingTrack = it },
                                 onAddToPlaylist = { playlistTargetTrack = it },
                                 onPlayShuffle = { playShuffledFrom(filteredTracks, queuePlaylistId = null) },
@@ -1447,12 +1330,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                         isPlaying = isPlaying,
                                         isScanning = isScanning,
                                         palette = palette,
-                                        onSelectTrack = {
-                                            playTrack(it, queuePlaylistId = currentPl.id)
-                                            if (isNakalMode) {
-                                                showStatus(nextNakalLine(ABYY_NAKAL_PLAY_LINES), isEasterEgg = true, durationMsOverride = 2600L)
-                                            }
-                                        },
+                                        onSelectTrack = { playTrack(it, queuePlaylistId = currentPl.id) },
                                         onEditTrack = { editingTrack = it },
                                         onAddToPlaylist = { playlistTargetTrack = it },
                                         onPlayShuffle = { playShuffledFrom(filteredPlaylistTracks, queuePlaylistId = currentPl.id) },
@@ -1482,12 +1360,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                             refreshSpinTarget += 360f
                                             reloadLibrary()
                                         },
-                                        onSelectTrack = {
-                                            playTrack(it, queuePlaylistId = null)
-                                            if (isNakalMode) {
-                                                showStatus(nextNakalLine(ABYY_NAKAL_PLAY_LINES), isEasterEgg = true, durationMsOverride = 2600L)
-                                            }
-                                        },
+                                        onSelectTrack = { playTrack(it, queuePlaylistId = null) },
                                         onEditTrack = { editingTrack = it },
                                         onAddToPlaylist = { playlistTargetTrack = it },
                                         onPlayShuffle = { playShuffledFrom(filteredTracks, queuePlaylistId = null) },
@@ -1518,15 +1391,9 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                 onOpenUrl = { url ->
                                     openExternalUrl(url) { err -> showStatus(err) }
                                 },
-                                onTapVersion = { handleVersionEasterEggTap() },
                                 onTapHanif = {
-                                    showStatus("Otw meluncur ke GitHub-nya Hanif! 🚀😎", isEasterEgg = true)
+                                    showStatus("Membuka profil GitHub Hanif...")
                                     openExternalUrl(URL_GITHUB_PROFILE) { err -> showStatus(err) }
-                                },
-                                onTapAbyy = {
-                                    val msg = ABYY_EASTER_EGG_LINES[abyyTapIndex % ABYY_EASTER_EGG_LINES.size]
-                                    abyyTapIndex++
-                                    showStatus(msg, isEasterEgg = true, durationMsOverride = 3000L)
                                 }
                             )
                         }
@@ -1558,74 +1425,68 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         }
                     }
                 }
-            }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                contentAlignment = Alignment.Center
-            ) {
                 Box(
                     modifier = Modifier
-                        .widthIn(max = 1120.dp)
                         .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    FloatingCapsulePlayer(
-                        track = currentTrack,
-                        coverBitmap = activeCoverBitmap,
-                        isPlaying = isPlaying,
-                        positionMs = positionMs,
-                        durationMs = effectiveDuration,
-                        volume = volume,
-                        isShuffle = isShuffle,
-                        repeatMode = repeatMode,
-                        isLyricsOpen = activeTab == AppTab.LYRICS,
-                        palette = palette,
-                        onTogglePlayPause = {
-                            if (currentTrack == null && tracks.isNotEmpty()) {
-                                playTrack(tracks.first(), queuePlaylistId = null)
-                            } else {
-                                audioPlayer.togglePlayPause()
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 1120.dp)
+                            .fillMaxWidth()
+                    ) {
+                        FloatingCapsulePlayer(
+                            track = currentTrack,
+                            coverBitmap = activeCoverBitmap,
+                            isPlaying = isPlaying,
+                            positionMs = positionMs,
+                            durationMs = effectiveDuration,
+                            volume = volume,
+                            isShuffle = isShuffle,
+                            repeatMode = repeatMode,
+                            isLyricsOpen = activeTab == AppTab.LYRICS,
+                            palette = palette,
+                            onTogglePlayPause = {
+                                if (currentTrack == null && tracks.isNotEmpty()) {
+                                    playTrack(tracks.first(), queuePlaylistId = null)
+                                } else {
+                                    audioPlayer.togglePlayPause()
+                                }
+                            },
+                            onPrevious = { playPrevious() },
+                            onNext = { playNext(fromAutoEnd = false) },
+                            onToggleShuffle = { toggleShuffle() },
+                            onToggleRepeat = {
+                                repeatMode = when (repeatMode) {
+                                    RepeatMode.OFF -> RepeatMode.ALL
+                                    RepeatMode.ALL -> RepeatMode.ONE
+                                    RepeatMode.ONE -> RepeatMode.OFF
+                                }
+                            },
+                            onSeek = { audioPlayer.seekTo(it) },
+                            onVolumeChange = {
+                                audioPlayer.setVolume(it)
+                                if (it > 0.0) lastVolume = it
+                                prefs.putDouble("volume", it)
+                            },
+                            onToggleMute = {
+                                val target = if (volume > 0.0) 0.0 else lastVolume
+                                audioPlayer.setVolume(target)
+                                prefs.putDouble("volume", target)
+                            },
+                            onToggleLyrics = {
+                                activeTab = if (activeTab == AppTab.LYRICS) AppTab.LIBRARY else AppTab.LYRICS
+                            },
+                            onEditCurrent = {
+                                currentTrack?.let { editingTrack = it }
+                            },
+                            onAddCurrentToPlaylist = {
+                                currentTrack?.let { playlistTargetTrack = it }
                             }
-                        },
-                        onPrevious = { playPrevious() },
-                        onNext = { playNext(fromAutoEnd = false) },
-                        onToggleShuffle = { toggleShuffle() },
-                        onToggleRepeat = {
-                            repeatMode = when (repeatMode) {
-                                RepeatMode.OFF -> RepeatMode.ALL
-                                RepeatMode.ALL -> RepeatMode.ONE
-                                RepeatMode.ONE -> RepeatMode.OFF
-                            }
-                        },
-                        onSeek = { audioPlayer.seekTo(it) },
-                        onVolumeChange = {
-                            audioPlayer.setVolume(it)
-                            if (it > 0.0) lastVolume = it
-                            prefs.putDouble("volume", it)
-                            val isNowMax = it >= 0.99
-                            if (isNowMax && !lastNotifiedMaxVol && isNakalMode) {
-                                showStatus(nextNakalLine(ABYY_NAKAL_VOLUME_MAX_LINES), isEasterEgg = true, durationMsOverride = 3200L)
-                            }
-                            lastNotifiedMaxVol = isNowMax
-                        },
-                        onToggleMute = {
-                            val target = if (volume > 0.0) 0.0 else lastVolume
-                            audioPlayer.setVolume(target)
-                            prefs.putDouble("volume", target)
-                            lastNotifiedMaxVol = target >= 0.99
-                        },
-                        onToggleLyrics = {
-                            activeTab = if (activeTab == AppTab.LYRICS) AppTab.LIBRARY else AppTab.LYRICS
-                        },
-                        onEditCurrent = {
-                            currentTrack?.let { editingTrack = it }
-                        },
-                        onAddCurrentToPlaylist = {
-                            currentTrack?.let { playlistTargetTrack = it }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -2282,9 +2143,9 @@ private fun LibraryView(
                     Text(
                         text = when {
                             playlistTitle != null -> "${tracks.size} lagu di playlist ini"
-                            isScanning -> "Lagi nyari lagu di folder ${folderLabel.ifBlank { "Musik" }}..."
-                            folderLabel.isNotBlank() -> "Folder: $folderLabel • ${tracks.size} track siap diputer (.mp3, .m4a, .wav)"
-                            else -> "${tracks.size} track siap diputer (.mp3, .m4a, .wav)"
+                            isScanning -> "Memindai lagu di folder ${folderLabel.ifBlank { "Musik" }}..."
+                            folderLabel.isNotBlank() -> "Folder: $folderLabel • ${tracks.size} track siap diputar (.mp3, .m4a, .wav)"
+                            else -> "${tracks.size} track siap diputar (.mp3, .m4a, .wav)"
                         },
                         color = palette.secondaryText,
                         fontSize = 12.sp,
@@ -2372,9 +2233,9 @@ private fun LibraryView(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = if (playlistTitle != null) {
-                                "Klik tombol di bawah buat langsung milih lagu dari pustaka kamu yaa"
+                                "Klik tombol di bawah untuk memilih lagu dari pustaka"
                             } else {
-                                "Pilih folder lain yang ada file MP3, M4A, atau WAV ya"
+                                "Pilih folder lain yang berisi file MP3, M4A, atau WAV"
                             },
                             color = palette.secondaryText,
                             fontSize = 12.sp
@@ -2658,13 +2519,13 @@ private fun LyricsView(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
-            modifier = Modifier.width(256.dp),
+            modifier = Modifier.width(240.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             val coverShape = RoundedCornerShape(18.dp)
             Box(
                 modifier = Modifier
-                    .size(236.dp)
+                    .size(224.dp)
                     .appShadow(14.dp, coverShape, palette.capsuleShadow)
                     .clip(coverShape)
                     .background(palette.surfaceBg)
@@ -2728,7 +2589,7 @@ private fun LyricsView(
             }
         }
 
-        Spacer(Modifier.width(38.dp))
+        Spacer(Modifier.width(34.dp))
 
         Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
             AnimatedContent(
@@ -2741,14 +2602,14 @@ private fun LyricsView(
                 if (empty) {
                     Column {
                         Text(
-                            text = if (track == null) "Pilih lagu dulu buat lihat lirik" else "File lirik (.lrc) belum ketemu",
+                            text = if (track == null) "Pilih lagu dulu untuk melihat lirik" else "File lirik (.lrc) belum ditemukan",
                             color = palette.primaryText,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Taruh file .lrc dengan nama persis sama di sebelah file lagumu ya",
+                            text = "Letakkan file .lrc dengan nama yang sama di sebelah file lagu",
                             color = palette.secondaryText,
                             fontSize = 13.sp
                         )
@@ -2852,9 +2713,7 @@ private fun AboutView(
     abyyAvatar: ImageBitmap?,
     avatarSize: Dp,
     onOpenUrl: (String) -> Unit,
-    onTapVersion: () -> Unit,
-    onTapHanif: () -> Unit,
-    onTapAbyy: () -> Unit
+    onTapHanif: () -> Unit
 ) {
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
@@ -2866,10 +2725,9 @@ private fun AboutView(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Hero card
         Row(
             modifier = Modifier
                 .then(rememberStaggerModifier(revealed, 0))
@@ -2878,7 +2736,7 @@ private fun AboutView(
                 .clip(heroShape)
                 .background(palette.surfaceBg)
                 .border(1.dp, palette.border, heroShape)
-                .padding(horizontal = 16.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val iconShape = RoundedCornerShape(12.dp)
@@ -2917,7 +2775,6 @@ private fun AboutView(
             }
         }
 
-        // Baris tengah: Kredit Pembuat & Detail Aplikasi
         Row(
             modifier = Modifier
                 .then(rememberStaggerModifier(revealed, 60))
@@ -2963,8 +2820,7 @@ private fun AboutView(
                         name = "Abyy",
                         role = "Partner Ngoding, Porting & Desain UI",
                         avatarSize = avatarSize,
-                        palette = palette,
-                        onClick = onTapAbyy
+                        palette = palette
                     )
                 }
             }
@@ -2991,12 +2847,7 @@ private fun AboutView(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    InfoRow(
-                        label = "Versi",
-                        value = "$APP_VERSION (Portable)",
-                        palette = palette,
-                        onClick = onTapVersion
-                    )
+                    InfoRow(label = "Versi", value = "$APP_VERSION (Portable)", palette = palette)
                     InfoRow(label = "Platform", value = "Windows Desktop (JVM 21)", palette = palette)
                     InfoRow(label = "Format Audio", value = "MP3, M4A, WAV + .LRC", palette = palette)
                     InfoRow(label = "Mode Tampilan", value = "Glass Blur & OLED Solid", palette = palette)
@@ -3005,7 +2856,6 @@ private fun AboutView(
             }
         }
 
-        // Kredit Teknologi grid 2x2 biar hemat tinggi & nggak kepotong
         Column(
             modifier = Modifier
                 .then(rememberStaggerModifier(revealed, 120))
@@ -3042,7 +2892,6 @@ private fun AboutView(
             }
         }
 
-        // Tautan proyek
         Column(
             modifier = Modifier
                 .then(rememberStaggerModifier(revealed, 180))
@@ -3097,7 +2946,7 @@ private fun AboutView(
         }
 
         Text(
-            text = "Dibuat bareng Hanif & Abyy buat dengerin lagu offline dengan nyaman • $APP_NAME v$APP_VERSION",
+            text = "Dibuat oleh Hanif & Abyy untuk pengalaman mendengarkan musik offline • $APP_NAME v$APP_VERSION",
             color = palette.mutedText,
             fontSize = 11.sp,
             modifier = Modifier
@@ -3115,18 +2964,19 @@ private fun CreditRow(
     role: String,
     avatarSize: Dp,
     palette: AppPalette,
-    onClick: () -> Unit
+    onClick: (() -> Unit)? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
 
+    val interactive = onClick != null
     val hoverProgress by animateFloatAsState(
-        targetValue = if (hovered) 1f else 0f,
+        targetValue = if (interactive && hovered) 1f else 0f,
         animationSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
     )
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+        targetValue = if (interactive && pressed) 0.97f else 1f,
         animationSpec = spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium)
     )
 
@@ -3135,19 +2985,26 @@ private fun CreditRow(
     val bg = lerp(Color.Transparent, palette.hoverBg.copy(alpha = 0.55f), hoverProgress.coerceIn(0f, 1f))
     val borderColor = lerp(Color.Transparent, palette.selectedBorder.copy(alpha = 0.6f), hoverProgress.coerceIn(0f, 1f))
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(rowShape)
-            .background(bg)
-            .border(1.dp, borderColor, rowShape)
+    val baseModifier = Modifier
+        .fillMaxWidth()
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clip(rowShape)
+        .background(bg)
+        .border(1.dp, borderColor, rowShape)
+
+    val finalModifier = if (interactive) {
+        baseModifier
             .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick!!)
+    } else {
+        baseModifier
+    }
+
+    Row(
+        modifier = finalModifier.padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -3196,40 +3053,10 @@ private fun CreditRow(
 private fun InfoRow(
     label: String,
     value: String,
-    palette: AppPalette,
-    onClick: (() -> Unit)? = null
+    palette: AppPalette
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val pressed by interaction.collectIsPressedAsState()
-
-    val hoverProgress by animateFloatAsState(
-        targetValue = if (onClick != null && hovered) 1f else 0f,
-        animationSpec = tween<Float>(durationMillis = 140, easing = FastOutSlowInEasing)
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (onClick != null && pressed) 0.97f else 1f,
-        animationSpec = spring<Float>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
-    )
-
-    val rowModifier = if (onClick != null) {
-        Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(6.dp))
-            .background(lerp(Color.Transparent, palette.hoverBg.copy(alpha = 0.5f), hoverProgress.coerceIn(0f, 1f)))
-            .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-    } else {
-        Modifier.fillMaxWidth().padding(vertical = 1.dp)
-    }
-
     Row(
-        modifier = rowModifier,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -3242,7 +3069,7 @@ private fun InfoRow(
         Spacer(Modifier.width(8.dp))
         Text(
             text = value,
-            color = lerp(palette.primaryText, palette.accentBg, hoverProgress.coerceIn(0f, 1f)),
+            color = palette.primaryText,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -3303,24 +3130,24 @@ private fun FloatingCapsulePlayer(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(98.dp)
+            .height(94.dp)
             .appShadow(14.dp, shape, palette.capsuleShadow),
         shape = shape,
         color = palette.capsuleBg,
         border = BorderStroke(1.dp, palette.border)
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.width(256.dp),
+                modifier = Modifier.width(210.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val thumbShape = RoundedCornerShape(10.dp)
                 Box(
                     modifier = Modifier
-                        .size(50.dp)
+                        .size(46.dp)
                         .appShadow(5.dp, thumbShape, palette.buttonShadow)
                         .clip(thumbShape)
                         .background(palette.surfaceBg),
@@ -3344,13 +3171,13 @@ private fun FloatingCapsulePlayer(
                                     Icons.Rounded.MusicNote,
                                     contentDescription = null,
                                     tint = palette.mutedText,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 AnimatedContent(
                     targetState = Triple(track?.file?.absolutePath, track?.title, track?.artist),
                     modifier = Modifier.weight(1f),
@@ -3367,7 +3194,7 @@ private fun FloatingCapsulePlayer(
                         Text(
                             text = title ?: "Belum diputar",
                             color = palette.primaryText,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -3387,8 +3214,8 @@ private fun FloatingCapsulePlayer(
                         icon = Icons.Rounded.PlaylistAdd,
                         contentDescription = "Tambah ke Playlist",
                         palette = palette,
-                        size = 27.dp,
-                        iconSize = 16.dp,
+                        size = 26.dp,
+                        iconSize = 15.dp,
                         onClick = onAddCurrentToPlaylist
                     )
                     Spacer(Modifier.width(2.dp))
@@ -3396,7 +3223,7 @@ private fun FloatingCapsulePlayer(
                         icon = Icons.Rounded.Edit,
                         contentDescription = "Edit Metadata",
                         palette = palette,
-                        size = 27.dp,
+                        size = 26.dp,
                         iconSize = 14.dp,
                         onClick = onEditCurrent
                     )
@@ -3404,34 +3231,34 @@ private fun FloatingCapsulePlayer(
             }
 
             Column(
-                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CapsuleIconButton(
                         icon = Icons.Rounded.Shuffle,
                         contentDescription = if (isShuffle) "Acak: Aktif" else "Acak: Mati",
                         palette = palette,
                         active = isShuffle,
-                        size = 30.dp,
-                        iconSize = 17.dp,
+                        size = 28.dp,
+                        iconSize = 16.dp,
                         onClick = onToggleShuffle
                     )
                     CapsuleIconButton(
                         icon = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous",
                         palette = palette,
-                        size = 32.dp,
-                        iconSize = 22.dp,
+                        size = 30.dp,
+                        iconSize = 20.dp,
                         onClick = onPrevious
                     )
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(36.dp)
                             .graphicsLayer {
                                 scaleX = playScale
                                 scaleY = playScale
@@ -3463,7 +3290,7 @@ private fun FloatingCapsulePlayer(
                                 if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = "Play/Pause",
                                 tint = palette.accentContent,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     }
@@ -3471,8 +3298,8 @@ private fun FloatingCapsulePlayer(
                         icon = Icons.Rounded.SkipNext,
                         contentDescription = "Next",
                         palette = palette,
-                        size = 32.dp,
-                        iconSize = 22.dp,
+                        size = 30.dp,
+                        iconSize = 20.dp,
                         onClick = onNext
                     )
                     CapsuleIconButton(
@@ -3484,13 +3311,13 @@ private fun FloatingCapsulePlayer(
                         },
                         palette = palette,
                         active = repeatMode != RepeatMode.OFF,
-                        size = 30.dp,
-                        iconSize = 17.dp,
+                        size = 28.dp,
+                        iconSize = 16.dp,
                         onClick = onToggleRepeat
                     )
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(22.dp),
@@ -3506,7 +3333,7 @@ private fun FloatingCapsulePlayer(
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.width(46.dp).padding(end = 8.dp)
+                        modifier = Modifier.width(42.dp).padding(end = 6.dp)
                     )
                     ThinSlider(
                         value = progressFraction,
@@ -3531,13 +3358,13 @@ private fun FloatingCapsulePlayer(
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.width(46.dp).padding(start = 8.dp)
+                        modifier = Modifier.width(42.dp).padding(start = 6.dp)
                     )
                 }
             }
 
             Row(
-                modifier = Modifier.width(180.dp),
+                modifier = Modifier.width(154.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
@@ -3546,27 +3373,27 @@ private fun FloatingCapsulePlayer(
                     contentDescription = "Lirik",
                     palette = palette,
                     active = isLyricsOpen,
-                    size = 32.dp,
-                    iconSize = 18.dp,
+                    size = 30.dp,
+                    iconSize = 17.dp,
                     onClick = onToggleLyrics
                 )
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(4.dp))
                 CapsuleIconButton(
                     icon = if (volume <= 0.01) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                     contentDescription = "Volume",
                     palette = palette,
-                    size = 32.dp,
-                    iconSize = 18.dp,
+                    size = 30.dp,
+                    iconSize = 17.dp,
                     onClick = onToggleMute
                 )
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(4.dp))
                 ThinSlider(
                     value = volume.toFloat().coerceIn(0f, 1f),
                     onValueChange = { onVolumeChange(it.toDouble()) },
                     activeColor = palette.primaryText,
                     inactiveColor = palette.border,
                     thumbColor = palette.primaryText,
-                    modifier = Modifier.width(94.dp)
+                    modifier = Modifier.width(86.dp)
                 )
             }
         }
@@ -3781,7 +3608,7 @@ private fun AddToPlaylistModal(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Belum ada playlist nih. Bikin dulu yuk!",
+                            text = "Belum ada playlist. Buat playlist baru terlebih dahulu.",
                             color = palette.secondaryText,
                             fontSize = 12.sp
                         )
@@ -4072,7 +3899,7 @@ private fun ConfirmDeletePlaylistModal(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Playlist '${current.name}' (${current.trackPaths.size} lagu) bakal dihapus dari daftar. File musik di laptop kamu tetep aman kok.",
+                    text = "Playlist '${current.name}' (${current.trackPaths.size} lagu) akan dihapus dari daftar. File musik di perangkat tetap aman.",
                     color = palette.secondaryText,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp
@@ -4180,7 +4007,7 @@ private fun ManagePlaylistTracksModal(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${current.trackPaths.size} lagu dipilih • tap buat tambah atau lepas",
+                        text = "${current.trackPaths.size} lagu dipilih • klik untuk tambah atau lepas",
                         color = palette.secondaryText,
                         fontSize = 12.sp
                     )
@@ -4242,7 +4069,7 @@ private fun ManagePlaylistTracksModal(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (allTracks.isEmpty()) "Belum ada lagu di folder musik kamu" else "Lagu nggak ketemu",
+                            text = if (allTracks.isEmpty()) "Belum ada lagu di folder musik" else "Lagu tidak ditemukan",
                             color = palette.secondaryText,
                             fontSize = 12.sp
                         )
