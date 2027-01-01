@@ -1,18 +1,40 @@
-import javafx.application.Platform
-import javafx.scene.media.Media
-import javafx.scene.media.MediaPlayer
-import javafx.util.Duration
+import com.sun.jna.Library
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.ptr.DoubleByReference
+import com.sun.jna.ptr.LongByReference
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
+private interface MpvLibrary : Library {
+    fun mpv_create(): Pointer?
+    fun mpv_initialize(ctx: Pointer): Int
+    fun mpv_command(ctx: Pointer, args: Array<String?>): Int
+    fun mpv_set_option_string(ctx: Pointer, name: String, data: String): Int
+    fun mpv_set_property_string(ctx: Pointer, name: String, data: String): Int
+    fun mpv_get_property(ctx: Pointer, name: String, format: Int, data: Pointer): Int
+    fun mpv_terminate_destroy(ctx: Pointer)
+
+    companion object {
+        const val MPV_FORMAT_FLAG = 3
+        const val MPV_FORMAT_DOUBLE = 5
+        const val MPV_FORMAT_INT64 = 4
+    }
+}
+
 class DesktopAudioPlayer {
-    private var mediaPlayer: MediaPlayer? = null
+    private var mpvLib: MpvLibrary? = null
+    private var mpvHandle: Pointer? = null
+    private val mpvLock = Any()
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var progressJob: Job? = null
     private var currentVolume = 1.0
+    private var hasStartedPlayback = false
+    private var endFired = false
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
@@ -31,60 +53,92 @@ class DesktopAudioPlayer {
 
     var onTrackEnded: (() -> Unit)? = null
 
+    init {
+        initMpv()
+    }
+
+    private fun resolveLibMpvPath(): String? {
+        val candidates = listOf(
+            File("libmpv-2.dll"),
+            File(System.getProperty("user.dir"), "libmpv-2.dll"),
+            File(System.getProperty("jpackage.app-path") ?: "", "../libmpv-2.dll"),
+            File("native/libmpv-2.dll")
+        )
+        return candidates.firstOrNull { it.exists() && it.isFile }?.absolutePath
+    }
+
+    private fun initMpv() {
+        synchronized(mpvLock) {
+            val dllPath = resolveLibMpvPath()
+            if (dllPath == null) {
+                println("libmpv-2.dll tidak ditemukan!")
+                return
+            }
+
+            runCatching {
+                val lib = Native.load(dllPath, MpvLibrary::class.java)
+                val ctx = lib.mpv_create() ?: error("mpv_create() gagal")
+
+                // Pengaturan ringan & sinkron untuk spek desktop harian
+                lib.mpv_set_option_string(ctx, "vo", "null") // Audio-only dulu sampai tab Video dipasang
+                lib.mpv_set_option_string(ctx, "hwdec", "auto-safe")
+                lib.mpv_set_option_string(ctx, "framedrop", "vo")
+                lib.mpv_set_option_string(ctx, "hr-seek", "no")
+                lib.mpv_set_option_string(ctx, "idle", "yes")
+                lib.mpv_set_option_string(ctx, "keep-open", "no")
+
+                val rc = lib.mpv_initialize(ctx)
+                if (rc < 0) {
+                    lib.mpv_terminate_destroy(ctx)
+                    error("mpv_initialize() gagal dengan kode $rc")
+                }
+
+                mpvLib = lib
+                mpvHandle = ctx
+                setVolumeInternal(currentVolume)
+            }.onFailure {
+                println("Gagal memuat libmpv: ${it.message}")
+            }
+        }
+    }
+
     fun loadAndPlay(file: File) {
-        Platform.runLater {
-            disposeCurrentPlayer()
-            val player = runCatching {
-                val media = Media(file.toURI().toString())
-                MediaPlayer(media)
-            }.getOrElse {
-                println("File audio nggak kebaca: ${it.message}")
-                _isPlaying.value = false
-                return@runLater
-            }
+        scope.launch {
+            synchronized(mpvLock) {
+                val lib = mpvLib ?: return@launch
+                val ctx = mpvHandle ?: return@launch
 
-            player.volume = currentVolume
-            mediaPlayer = player
-            _currentFile.value = file
-            _positionMs.value = 0L
+                _currentFile.value = file
+                _positionMs.value = 0L
+                _durationMs.value = 0L
+                hasStartedPlayback = false
+                endFired = false
 
-            player.setOnReady {
-                val total = player.totalDuration?.toMillis() ?: 0.0
-                _durationMs.value = if (total.isFinite()) total.toLong().coerceAtLeast(0L) else 0L
-                player.play()
+                lib.mpv_command(ctx, arrayOf("loadfile", file.absolutePath, "replace", null))
+                lib.mpv_set_property_string(ctx, "pause", "no")
                 _isPlaying.value = true
-                startProgressLoop()
             }
-
-            player.setOnEndOfMedia {
-                _isPlaying.value = false
-                onTrackEnded?.invoke()
-            }
-
-            player.setOnError {
-                println("Gagal muter audio: ${player.error?.message}")
-                _isPlaying.value = false
-            }
+            startProgressLoop()
         }
     }
 
     fun togglePlayPause() {
-        Platform.runLater {
-            val player = mediaPlayer ?: return@runLater
-            if (player.status == MediaPlayer.Status.PLAYING) {
-                player.pause()
-                _isPlaying.value = false
-            } else {
-                player.play()
-                _isPlaying.value = true
-            }
+        synchronized(mpvLock) {
+            val lib = mpvLib ?: return
+            val ctx = mpvHandle ?: return
+            val nextPaused = _isPlaying.value
+            lib.mpv_set_property_string(ctx, "pause", if (nextPaused) "yes" else "no")
+            _isPlaying.value = !nextPaused
         }
     }
 
     fun seekTo(ms: Long) {
-        Platform.runLater {
-            val safeMs = ms.coerceAtLeast(0L)
-            mediaPlayer?.seek(Duration.millis(safeMs.toDouble()))
+        val safeMs = ms.coerceAtLeast(0L)
+        synchronized(mpvLock) {
+            val lib = mpvLib ?: return
+            val ctx = mpvHandle ?: return
+            val seconds = safeMs / 1000.0
+            lib.mpv_command(ctx, arrayOf("seek", seconds.toString(), "absolute", null))
             _positionMs.value = safeMs
         }
     }
@@ -93,18 +147,32 @@ class DesktopAudioPlayer {
         val clamped = volume.coerceIn(0.0, 1.0)
         currentVolume = clamped
         _volume.value = clamped
-        Platform.runLater {
-            mediaPlayer?.volume = clamped
+        synchronized(mpvLock) {
+            setVolumeInternal(clamped)
         }
     }
 
+    private fun setVolumeInternal(clamped: Double) {
+        val lib = mpvLib ?: return
+        val ctx = mpvHandle ?: return
+        val mpvVol = (clamped * 100.0).toInt().coerceIn(0, 100)
+        lib.mpv_set_property_string(ctx, "volume", mpvVol.toString())
+    }
+
     fun stopAndReleaseFile() {
-        Platform.runLater {
-            disposeCurrentPlayer()
+        progressJob?.cancel()
+        synchronized(mpvLock) {
+            val lib = mpvLib
+            val ctx = mpvHandle
+            if (lib != null && ctx != null) {
+                lib.mpv_command(ctx, arrayOf("stop", null))
+            }
             _currentFile.value = null
             _isPlaying.value = false
             _positionMs.value = 0L
             _durationMs.value = 0L
+            hasStartedPlayback = false
+            endFired = false
         }
     }
 
@@ -112,31 +180,53 @@ class DesktopAudioPlayer {
         progressJob?.cancel()
         progressJob = scope.launch {
             while (isActive) {
-                Platform.runLater {
-                    val player = mediaPlayer
-                    if (player != null && player.status == MediaPlayer.Status.PLAYING) {
-                        val current = player.currentTime?.toMillis() ?: 0.0
-                        if (current.isFinite()) {
-                            _positionMs.value = current.toLong().coerceAtLeast(0L)
+                var trackEnded = false
+                synchronized(mpvLock) {
+                    val lib = mpvLib ?: return@synchronized
+                    val ctx = mpvHandle ?: return@synchronized
+
+                    val posRef = DoubleByReference()
+                    if (lib.mpv_get_property(ctx, "time-pos", MpvLibrary.MPV_FORMAT_DOUBLE, posRef.pointer) >= 0) {
+                        val pos = (posRef.value * 1000.0).toLong().coerceAtLeast(0L)
+                        _positionMs.value = pos
+                        hasStartedPlayback = true
+                    }
+
+                    val durRef = DoubleByReference()
+                    if (lib.mpv_get_property(ctx, "duration", MpvLibrary.MPV_FORMAT_DOUBLE, durRef.pointer) >= 0) {
+                        val dur = (durRef.value * 1000.0).toLong().coerceAtLeast(0L)
+                        if (dur > 0L) _durationMs.value = dur
+                    }
+
+                    val idleRef = LongByReference()
+                    if (lib.mpv_get_property(ctx, "idle-active", MpvLibrary.MPV_FORMAT_FLAG, idleRef.pointer) >= 0) {
+                        val isIdle = idleRef.value != 0L
+                        if (hasStartedPlayback && isIdle && !endFired) {
+                            endFired = true
+                            _isPlaying.value = false
+                            trackEnded = true
                         }
                     }
+                }
+                if (trackEnded) {
+                    onTrackEnded?.invoke()
                 }
                 delay(200)
             }
         }
     }
 
-    private fun disposeCurrentPlayer() {
-        progressJob?.cancel()
-        mediaPlayer?.stop()
-        mediaPlayer?.dispose()
-        mediaPlayer = null
-    }
-
     fun release() {
+        progressJob?.cancel()
         scope.cancel()
-        Platform.runLater {
-            disposeCurrentPlayer()
+        synchronized(mpvLock) {
+            val lib = mpvLib
+            val ctx = mpvHandle
+            if (lib != null && ctx != null) {
+                lib.mpv_terminate_destroy(ctx)
+            }
+            mpvHandle = null
+            mpvLib = null
         }
     }
 }
