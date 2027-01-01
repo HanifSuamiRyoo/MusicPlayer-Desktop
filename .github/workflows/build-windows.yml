@@ -25,6 +25,40 @@ jobs:
       - name: Build Portable Windows Exe
         run: gradle createDistributable --no-daemon
 
+      - name: Download & Bundle libmpv-2.dll
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z"
+          $archive = "mpv-dev.7z"
+          $appDir = "build/compose/binaries/main/app/MusicPlayerDesktop"
+          $extractDir = "mpv-extract"
+
+          Write-Host "Downloading libmpv..."
+          curl.exe -fsSL --retry 3 -o $archive $url
+          if ($LASTEXITCODE -ne 0) {
+            throw "Gagal download arsip libmpv."
+          }
+
+          $sevenZip = if (Get-Command 7z -ErrorAction SilentlyContinue) { "7z" } else { "C:\Program Files\7-Zip\7z.exe" }
+          New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+          & $sevenZip e $archive "-o$extractDir" "libmpv-2.dll" -r -y
+          if ($LASTEXITCODE -ne 0) {
+            throw "Gagal ekstrak libmpv-2.dll."
+          }
+
+          $dll = Get-ChildItem -Path $extractDir -Filter "libmpv-2.dll" -Recurse | Select-Object -First 1
+          if (-not $dll) {
+            throw "libmpv-2.dll nggak ketemu di dalem arsip."
+          }
+          if ($dll.Length -lt 10MB) {
+            throw "Ukuran libmpv-2.dll kekecilan ($($dll.Length) bytes), kemungkinan file rusak."
+          }
+
+          Copy-Item -Path $dll.FullName -Destination (Join-Path $appDir "libmpv-2.dll") -Force
+          Remove-Item -Path $archive, $extractDir -Recurse -Force
+          Write-Host "Berhasil masukin libmpv-2.dll ($([math]::Round($dll.Length / 1MB, 1)) MB) ke $appDir"
+
       - name: Zip Portable App
         shell: pwsh
         run: |
