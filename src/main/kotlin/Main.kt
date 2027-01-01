@@ -137,12 +137,6 @@ private val ABYY_NAKAL_VOLUME_MAX_LINES = listOf(
     "100%! Kenceng banget beb, awas tetangga ngira kita lagi party berdua 🎧🙈"
 )
 
-private val ABYY_NAKAL_COVER_LINES = listOf(
-    "Kok cover-nya dipencet-pencet sih? Pengen banget yaa disentuh-sentuh? 😭😈",
-    "Hayo jangan dielus terus, nanti Abyy baper beneran nih~ 💋🙈",
-    "Empuk nggak tuh? Kalo kurang empuk sini peluk Abyy aja~ 🤭💖"
-)
-
 private const val THEME_ANIM_MS = 320
 
 private enum class AppTab {
@@ -1513,11 +1507,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                 lines = lyricLines,
                                 activeIndex = activeLyricIndex,
                                 palette = palette,
-                                onSeek = { audioPlayer.seekTo(it) },
-                                onTapCover = {
-                                    val pool = if (isNakalMode) ABYY_NAKAL_COVER_LINES else ABYY_EASTER_EGG_LINES
-                                    showStatus(nextNakalLine(pool), isEasterEgg = true, durationMsOverride = 2800L)
-                                }
+                                onSeek = { audioPlayer.seekTo(it) }
                             )
 
                             AppTab.ABOUT -> AboutView(
@@ -2339,7 +2329,7 @@ private fun LibraryView(
                             onClick = onPickFolder
                         )
                     }
-                    if (onAddSongsToPlaylist != null) {
+                    if (onAddSongsToPlaylist != null && tracks.isNotEmpty()) {
                         PillTextButton(
                             label = "Tambah Lagu",
                             icon = Icons.Rounded.Add,
@@ -2651,22 +2641,9 @@ private fun LyricsView(
     lines: List<LrcLine>,
     activeIndex: Int,
     palette: AppPalette,
-    onSeek: (Long) -> Unit,
-    onTapCover: () -> Unit
+    onSeek: (Long) -> Unit
 ) {
     val listState = rememberLazyListState()
-    var coverBounce by remember { mutableStateOf(false) }
-    val coverScale by animateFloatAsState(
-        targetValue = if (coverBounce) 0.93f else 1f,
-        animationSpec = spring<Float>(dampingRatio = 0.42f, stiffness = 520f)
-    )
-
-    LaunchedEffect(coverBounce) {
-        if (coverBounce) {
-            delay(110)
-            coverBounce = false
-        }
-    }
 
     LaunchedEffect(activeIndex) {
         if (activeIndex >= 0 && lines.isNotEmpty()) {
@@ -2688,21 +2665,10 @@ private fun LyricsView(
             Box(
                 modifier = Modifier
                     .size(236.dp)
-                    .graphicsLayer {
-                        scaleX = coverScale
-                        scaleY = coverScale
-                    }
                     .appShadow(14.dp, coverShape, palette.capsuleShadow)
                     .clip(coverShape)
                     .background(palette.surfaceBg)
-                    .border(1.dp, palette.border, coverShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        coverBounce = true
-                        onTapCover()
-                    },
+                    .border(1.dp, palette.border, coverShape),
                 contentAlignment = Alignment.Center
             ) {
                 Crossfade(
