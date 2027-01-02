@@ -622,7 +622,40 @@ private fun chooseMusicFolder(
         }
     }.apply { isDaemon = true }.start()
 }
+private interface WinUser32 : com.sun.jna.win32.StdCallLibrary {
+    fun GetWindowLongW(hWnd: com.sun.jna.Pointer, nIndex: Int): Int
+    fun SetWindowLongW(hWnd: com.sun.jna.Pointer, nIndex: Int, dwNewLong: Int): Int
+    fun SetWindowPos(
+        hWnd: com.sun.jna.Pointer,
+        hWndInsertAfter: com.sun.jna.Pointer?,
+        X: Int,
+        Y: Int,
+        cx: Int,
+        cy: Int,
+        uFlags: Int
+    ): Boolean
 
+    companion object {
+        val INSTANCE: WinUser32 by lazy {
+            com.sun.jna.Native.load("user32", WinUser32::class.java)
+        }
+    }
+}
+
+private fun forceRestoreWindowFrame(frame: java.awt.Frame) {
+    if (!frame.isDisplayable) return
+    runCatching {
+        val hwnd = com.sun.jna.Native.getWindowPointer(frame) ?: return@runCatching
+        val gwlStyle = -16
+        val wsPopup = 0x80000000.toInt()
+        val wsOverlappedWindow = 0x00CF0000
+        val swpFlags = 0x0001 or 0x0002 or 0x0004 or 0x0020
+        val currentStyle = WinUser32.INSTANCE.GetWindowLongW(hwnd, gwlStyle)
+        val restoredStyle = (currentStyle and wsPopup.inv()) or wsOverlappedWindow
+        WinUser32.INSTANCE.SetWindowLongW(hwnd, gwlStyle, restoredStyle)
+        WinUser32.INSTANCE.SetWindowPos(hwnd, null, 0, 0, 0, 0, swpFlags)
+    }
+}
 fun main() {
     System.setProperty("sun.awt.noerasebackground", "true")
     System.setProperty("jna.encoding", "UTF-8")
@@ -640,17 +673,70 @@ fun main() {
             height = 650.dp,
             position = WindowPosition(Alignment.Center)
         )
-        var prevPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
-        val isFullscreen = windowState.placement == WindowPlacement.Fullscreen
+        var prevWasMaximized by remember { mutableStateOf(false) }
+    var savedBounds by remember { mutableStateOf<java.awt.Rectangle?>(null) }
+    var appFrame by remember { mutableStateOf<java.awt.Frame?>(null) }
+    val isFullscreen = windowState.placement == WindowPlacement.Fullscreen
 
-        val toggleFullscreen: () -> Unit = {
-            if (windowState.placement == WindowPlacement.Fullscreen) {
-                windowState.placement = prevPlacement
-            } else {
-                prevPlacement = windowState.placement
-                windowState.placement = WindowPlacement.Fullscreen
+    val toggleFullscreen: () -> Unit = {
+        val frame = appFrame
+        if (windowState.placement == WindowPlacement.Fullscreen) {
+            val device = frame?.graphicsConfiguration?.device
+            if (device != null && device.fullScreenWindow === frame) {
+                device.fullScreenWindow = null
             }
+            frame?.isAlwaysOnTop = false
+            windowState.placement = WindowPlacement.Floating
+
+            javax.swing.Timer(120) {
+                if (frame != null && windowState.placement != WindowPlacement.Fullscreen) {
+                    forceRestoreWindowFrame(frame)
+                    if (prevWasMaximized) {
+                        frame.extendedState = java.awt.Frame.NORMAL
+                        SwingUtilities.invokeLater {
+                            frame.extendedState = java.awt.Frame.MAXIMIZED_BOTH
+                            windowState.placement = WindowPlacement.Maximized
+                            frame.revalidate()
+                            frame.repaint()
+                        }
+                    } else {
+                        val screen = frame.graphicsConfiguration?.bounds
+                        val saved = savedBounds
+                        val target = if (
+                            saved != null &&
+                            saved.width >= 880 &&
+                            saved.height >= 560 &&
+                            (screen == null || saved.width < screen.width - 10 || saved.height < screen.height - 10)
+                        ) {
+                            saved
+                        } else {
+                            val sx = screen?.x ?: 0
+                            val sy = screen?.y ?: 0
+                            val sw = screen?.width ?: 1280
+                            val sh = screen?.height ?: 720
+                            java.awt.Rectangle(sx + (sw - 1040) / 2, sy + (sh - 650) / 2, 1040, 650)
+                        }
+                        frame.extendedState = java.awt.Frame.NORMAL
+                        frame.bounds = target
+                        frame.revalidate()
+                        frame.repaint()
+                    }
+                    frame.toFront()
+                }
+            }.apply {
+                isRepeats = false
+                start()
+            }
+        } else {
+            val wasMax = windowState.placement == WindowPlacement.Maximized ||
+                (frame != null && (frame.extendedState and java.awt.Frame.MAXIMIZED_BOTH) != 0)
+            prevWasMaximized = wasMax
+            if (!wasMax && frame != null) {
+                savedBounds = frame.bounds
+            }
+            windowState.placement = WindowPlacement.Fullscreen
         }
+    }
 
         val closeApp = {
             videoPlayer.release()
@@ -675,13 +761,13 @@ fun main() {
             }
         ) {
             LaunchedEffect(Unit) {
-                val baseBg = java.awt.Color(0x0E, 0x0E, 0x13)
-                window.minimumSize = Dimension(880, 560)
-                window.background = baseBg
-                window.contentPane.background = baseBg
-                window.rootPane.background = baseBg
-            }
-
+            appFrame = window
+            val baseBg = java.awt.Color(0x0E, 0x0E, 0x13)
+            window.minimumSize = Dimension(880, 560)
+            window.background = baseBg
+            window.contentPane.background = baseBg
+            window.rootPane.background = baseBg
+        }
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     background = Color.Black,
