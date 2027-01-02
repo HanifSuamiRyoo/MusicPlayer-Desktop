@@ -62,6 +62,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.Dispatchers
@@ -113,6 +118,7 @@ private const val THEME_ANIM_MS = 320
 
 private enum class AppTab {
     LIBRARY,
+    VIDEO,
     PLAYLIST,
     LYRICS,
     ABOUT
@@ -562,11 +568,14 @@ private fun chooseMusicFolder(initial: File, onSelected: (File) -> Unit) {
 
 fun main() {
     System.setProperty("sun.awt.noerasebackground", "true")
+    System.setProperty("jna.encoding", "UTF-8")
     runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
 
     val audioPlayer = DesktopAudioPlayer()
+    val videoPlayer = DesktopVideoPlayer()
     val savedVolume = prefs.getDouble("volume", 0.85).coerceIn(0.0, 1.0)
     audioPlayer.setVolume(savedVolume)
+    videoPlayer.setVolume(savedVolume)
 
     application {
         val windowState = rememberWindowState(
@@ -574,8 +583,20 @@ fun main() {
             height = 650.dp,
             position = WindowPosition(Alignment.Center)
         )
+        var prevPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
+        val isFullscreen = windowState.placement == WindowPlacement.Fullscreen
+
+        val toggleFullscreen: () -> Unit = {
+            if (windowState.placement == WindowPlacement.Fullscreen) {
+                windowState.placement = prevPlacement
+            } else {
+                prevPlacement = windowState.placement
+                windowState.placement = WindowPlacement.Fullscreen
+            }
+        }
 
         val closeApp = {
+            videoPlayer.release()
             audioPlayer.release()
             exitApplication()
         }
@@ -586,7 +607,15 @@ fun main() {
             title = "$APP_NAME v$APP_VERSION",
             undecorated = false,
             transparent = false,
-            resizable = true
+            resizable = true,
+            onPreviewKeyEvent = { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && isFullscreen) {
+                    toggleFullscreen()
+                    true
+                } else {
+                    false
+                }
+            }
         ) {
             LaunchedEffect(Unit) {
                 val baseBg = java.awt.Color(0x0E, 0x0E, 0x13)
@@ -606,14 +635,24 @@ fun main() {
                     onSurface = Color.White
                 )
             ) {
-                DesktopMusicApp(audioPlayer = audioPlayer)
+                DesktopMusicApp(
+                    audioPlayer = audioPlayer,
+                    videoPlayer = videoPlayer,
+                    isFullscreen = isFullscreen,
+                    onToggleFullscreen = toggleFullscreen
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
+private fun DesktopMusicApp(
+    audioPlayer: DesktopAudioPlayer,
+    videoPlayer: DesktopVideoPlayer,
+    isFullscreen: Boolean,
+    onToggleFullscreen: () -> Unit
+) {
     val scope = rememberCoroutineScope()
 
     var isGlassMode by remember { mutableStateOf(prefs.getBoolean("glass_mode", true)) }
@@ -629,9 +668,10 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
     val abyyAvatar = remember(avatarPx) { loadResourceBitmap("abyy", avatarPx) }
 
     var musicFolder by remember {
-        val savedPath = prefs.get("music_folder", null)
-        val initial = savedPath?.let { File(it) }?.takeIf { it.exists() && it.isDirectory }
-            ?: File(System.getProperty("user.home"), "Music")
+        var videoFolder by remember {
+        val savedVideoPath = prefs.get("video_folder", null)
+        val initial = savedVideoPath?.let { File(it) }?.takeIf { it.exists() && it.isDirectory }
+            ?: File(System.getProperty("user.home"), "Videos")
         mutableStateOf(initial)
     }
 
@@ -680,6 +720,20 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
         playlists.find { it.id == managingPlaylistId }
     }
     if (managingPlaylist != null) lastManagedPlaylist = managingPlaylist
+        val isAnyModalOpen = editingTrack != null ||
+        playlistTargetTrack != null ||
+        isPlaylistFormOpen ||
+        deletingPlaylist != null ||
+        managingPlaylistId != null
+
+    val hideChrome = activeTab == AppTab.VIDEO && isFullscreen
+
+    LaunchedEffect(activeTab) {
+        if (activeTab != AppTab.VIDEO) {
+            videoPlayer.stopAndRelease()
+            if (isFullscreen) onToggleFullscreen()
+        }
+    }
 
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isStatusVisible by remember { mutableStateOf(false) }
@@ -841,6 +895,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
             playHistory = (playHistory + prevPath).takeLast(50)
         }
         currentTrack = track
+        videoPlayer.pause()
         audioPlayer.loadAndPlay(track.file)
         scope.launch {
             val rawLrc = withContext(Dispatchers.IO) {
@@ -1043,6 +1098,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
 
         // Sidebar penuh dari atas sampai bawah, konten & player rapi di kolom kanan
         Row(modifier = Modifier.fillMaxSize()) {
+            if (!hideChrome) {
             Column(
                 modifier = Modifier
                     .width(214.dp)
@@ -1090,6 +1146,13 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         selected = activeTab == AppTab.LIBRARY,
                         palette = palette,
                         onClick = { activeTab = AppTab.LIBRARY }
+                        Spacer(Modifier.height(4.dp))
+                    SidebarItem(
+                        icon = Icons.Rounded.VideoLibrary,
+                        label = "Video",
+                        selected = activeTab == AppTab.VIDEO,
+                        palette = palette,
+                        onClick = { activeTab = AppTab.VIDEO }
                     )
                     Spacer(Modifier.height(4.dp))
                     SidebarItem(
@@ -1180,8 +1243,10 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                     .fillMaxHeight()
                     .background(palette.border)
             )
+            }
 
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                if (!hideChrome) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1270,7 +1335,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                 }
 
                 HorizontalDivider(thickness = 1.dp, color = palette.border)
-
+                }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     AnimatedContent(
                         targetState = Pair(activeTab, activePlaylistId),
@@ -1316,7 +1381,43 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                                     }
                                 }
                             )
-
+                            AppTab.VIDEO -> {
+                                val videoPalette = VideoPalette(
+                                    capsuleBg = palette.capsuleBg,
+                                    surfaceBg = palette.surfaceBg,
+                                    hoverBg = palette.hoverBg,
+                                    selectedBg = palette.selectedBg,
+                                    selectedBorder = palette.selectedBorder,
+                                    border = palette.border,
+                                    primaryText = palette.primaryText,
+                                    secondaryText = palette.secondaryText,
+                                    mutedText = palette.mutedText,
+                                    accentBg = palette.accentBg,
+                                    accentContent = palette.accentContent
+                                )
+                                VideoTabView(
+                                    videoPlayer = videoPlayer,
+                                    videoFolder = videoFolder,
+                                    palette = videoPalette,
+                                    isFullscreen = isFullscreen,
+                                    isCanvasVisible = activeTab == AppTab.VIDEO && !isAnyModalOpen,
+                                    onChangeFolder = { selected ->
+                                        videoFolder = selected
+                                        prefs.put("video_folder", selected.absolutePath)
+                                    },
+                                    onToggleFullscreen = onToggleFullscreen,
+                                    onBeforePlayVideo = {
+                                        if (audioPlayer.isPlaying.value) {
+                                            audioPlayer.togglePlayPause()
+                                        }
+                                    },
+                                    onSaveVolume = { newVol ->
+                                        audioPlayer.setVolume(newVol)
+                                        if (newVol > 0.0) lastVolume = newVol
+                                        prefs.putDouble("volume", newVol)
+                                    }
+                                )
+                            }
                             AppTab.PLAYLIST -> {
                                 val currentPl = activePlaylist
                                 if (currentPl != null) {
@@ -1421,7 +1522,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                         }
                     }
                 }
-
+                if (activeTab != AppTab.VIDEO) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1483,6 +1584,7 @@ private fun DesktopMusicApp(audioPlayer: DesktopAudioPlayer) {
                             }
                         )
                     }
+                }
                 }
             }
         }
@@ -2845,7 +2947,7 @@ private fun AboutView(
                 ) {
                     InfoRow(label = "Versi", value = "$APP_VERSION (Portable)", palette = palette)
                     InfoRow(label = "Platform", value = "Windows Desktop (JVM 21)", palette = palette)
-                    InfoRow(label = "Format Audio", value = "MP3, M4A, WAV + .LRC", palette = palette)
+                    InfoRow(label = "Format Media", value = "MP3, M4A, WAV, MP4, MKV + .LRC", palette = palette)
                     InfoRow(label = "Mode Tampilan", value = "Glass Blur & OLED Solid", palette = palette)
                     InfoRow(label = "Distribusi", value = "Gratis, Offline & Tanpa Iklan", palette = palette)
                 }
@@ -2875,7 +2977,7 @@ private fun AboutView(
                     InfoRow(label = "Bahasa & UI", value = "Kotlin + Compose 1.13", palette = palette)
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    InfoRow(label = "Mesin Audio", value = "OpenJFX Media 21", palette = palette)
+                    InfoRow(label = "Mesin Media", value = "libmpv (Audio & Video)", palette = palette)
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
