@@ -223,16 +223,23 @@ private fun buildVideoGroups(rootFolder: File, videos: List<File>): List<VideoFo
         buckets[id]?.add(file)
     }
 
+    val isSingleGroup = buckets.size == 1
     val groups = buckets.map { (id, files) ->
         val sortedFiles = files.sortedWith { a, b ->
             val cmp = naturalCompare(a.name, b.name)
             if (cmp != 0) cmp else naturalCompare(a.absolutePath, b.absolutePath)
         }
+        val isLoose = bucketIsLoose[id] == true
+        val displayName = if (isLoose && isSingleGroup) {
+            rootNormalized.name.ifBlank { "Video" }
+        } else {
+            bucketName[id] ?: "Video Lainnya"
+        }
         VideoFolderGroup(
             id = id,
-            name = bucketName[id] ?: "Video Lainnya",
+            name = displayName,
             path = bucketFolder[id],
-            isRootLooseGroup = bucketIsLoose[id] == true,
+            isRootLooseGroup = isLoose,
             videos = sortedFiles
         )
     }
@@ -421,7 +428,7 @@ fun VideoTabView(
         groups.firstOrNull { g -> g.videos.any { it.absolutePath == curPath } }
     }
     val trimmedQuery = searchQuery.trim().lowercase(Locale.ROOT)
-    val showFolderList = hasMultipleGroups && activeGroup == null && trimmedQuery.isEmpty()
+    val showFolderList = groups.isNotEmpty() && activeGroup == null && trimmedQuery.isEmpty()
 
     val displayedVideos = remember(videos, groups, activeGroup, hasMultipleGroups, trimmedQuery) {
         if (activeGroup != null) {
@@ -436,7 +443,7 @@ fun VideoTabView(
             list.map { file -> Pair<VideoFolderGroup?, File>(null, file) }
         } else {
             groups.flatMap { group ->
-                val folderMatches = hasMultipleGroups && group.name.lowercase(Locale.ROOT).contains(trimmedQuery)
+                val folderMatches = group.name.lowercase(Locale.ROOT).contains(trimmedQuery)
                 group.videos
                     .filter { file -> folderMatches || file.name.lowercase(Locale.ROOT).contains(trimmedQuery) }
                     .map { file ->
@@ -662,16 +669,14 @@ fun VideoTabView(
     val headerSubtitle = when {
         isScanning -> "Memindai folder..."
         activeGroup != null -> "${activeGroup.videos.size} video"
+        groups.isEmpty() -> "0 video di ${videoFolder.name.ifBlank { "Video" }}"
         hasMultipleGroups -> "${groups.size} folder • ${videos.size} video di ${videoFolder.name.ifBlank { "Video" }}"
-        groups.size == 1 && !groups[0].isRootLooseGroup -> "${videos.size} video di ${groups[0].name}"
-        else -> "${videos.size} video di ${videoFolder.name.ifBlank { "Video" }}"
+        else -> "1 folder • ${videos.size} video"
     }
-    val searchPlaceholder = if (activeGroup != null) {
-        "Cari di ${activeGroup.name}..."
-    } else if (hasMultipleGroups) {
-        "Cari folder atau video..."
-    } else {
-        "Cari video..."
+    val searchPlaceholder = when {
+        activeGroup != null -> "Cari di ${activeGroup.name}..."
+        groups.isNotEmpty() -> "Cari folder atau video..."
+        else -> "Cari video..."
     }
 
     val playingFolderLabel = currentGroup?.takeIf { hasMultipleGroups && !it.isRootLooseGroup }?.name
@@ -915,6 +920,7 @@ fun VideoTabView(
                                 val containsCurrent = currentGroup?.id == group.id
                                 VideoFolderItem(
                                     group = group,
+                                    showLibraryIcon = group.isRootLooseGroup && hasMultipleGroups,
                                     containsCurrent = containsCurrent,
                                     isPlaying = containsCurrent && isPlaying,
                                     palette = palette,
@@ -1002,7 +1008,7 @@ fun VideoTabView(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = currentFile?.nameWithoutExtension ?: "Pemutar Video (libmpv)",
+                            text = currentFile?.nameWithoutExtension ?: "Pemutar Video",
                             color = palette.primaryText,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1417,6 +1423,7 @@ fun VideoTabView(
 @Composable
 private fun VideoFolderItem(
     group: VideoFolderGroup,
+    showLibraryIcon: Boolean,
     containsCurrent: Boolean,
     isPlaying: Boolean,
     palette: VideoPalette,
@@ -1438,7 +1445,7 @@ private fun VideoFolderItem(
     val iconVector = when {
         isPlaying -> Icons.Rounded.Pause
         containsCurrent -> Icons.Rounded.PlayArrow
-        group.isRootLooseGroup -> Icons.Rounded.VideoLibrary
+        showLibraryIcon -> Icons.Rounded.VideoLibrary
         hovered -> Icons.Rounded.FolderOpen
         else -> Icons.Rounded.Folder
     }
