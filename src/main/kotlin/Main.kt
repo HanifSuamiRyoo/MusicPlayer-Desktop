@@ -668,7 +668,13 @@ private fun DesktopMusicApp(
     val abyyAvatar = remember(avatarPx) { loadResourceBitmap("abyy", avatarPx) }
 
     var musicFolder by remember {
-        var videoFolder by remember {
+        val savedPath = prefs.get("music_folder", null)
+        val initial = savedPath?.let { File(it) }?.takeIf { it.exists() && it.isDirectory }
+            ?: File(System.getProperty("user.home"), "Music")
+        mutableStateOf(initial)
+    }
+
+    var videoFolder by remember {
         val savedVideoPath = prefs.get("video_folder", null)
         val initial = savedVideoPath?.let { File(it) }?.takeIf { it.exists() && it.isDirectory }
             ?: File(System.getProperty("user.home"), "Videos")
