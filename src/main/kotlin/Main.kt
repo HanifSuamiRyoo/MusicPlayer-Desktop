@@ -634,6 +634,10 @@ private interface WinUser32 : com.sun.jna.win32.StdCallLibrary {
         cy: Int,
         uFlags: Int
     ): Boolean
+    fun GetWindowRect(hWnd: com.sun.jna.Pointer, lpRect: IntArray): Boolean
+    fun MonitorFromWindow(hWnd: com.sun.jna.Pointer, dwFlags: Int): com.sun.jna.Pointer?
+    fun GetMonitorInfoW(hMonitor: com.sun.jna.Pointer, lpmi: IntArray): Boolean
+    fun ShowWindow(hWnd: com.sun.jna.Pointer, nCmdShow: Int): Boolean
 
     companion object {
         val INSTANCE: WinUser32 by lazy {
@@ -642,18 +646,100 @@ private interface WinUser32 : com.sun.jna.win32.StdCallLibrary {
     }
 }
 
-private fun forceRestoreWindowFrame(frame: java.awt.Frame) {
+private fun enterBorderlessFullscreen(frame: java.awt.Frame): Pair<Int, IntArray>? {
+    if (!frame.isDisplayable) return null
+    return runCatching {
+        val hwnd = com.sun.jna.Native.getWindowPointer(frame) ?: return@runCatching null
+        val gwlStyle = -16
+        val wsPopup = 0x80000000.toInt()
+        val wsVisible = 0x10000000
+        val wsMaximize = 0x01000000
+        val wsOverlappedWindow = 0x00CF0000
+        val swpFrameChanged = 0x0020
+        val swpShowWindow = 0x0040
+        val monitorDefaultToNearest = 2
+
+        val savedStyle = WinUser32.INSTANCE.GetWindowLongW(hwnd, gwlStyle)
+        val savedRect = IntArray(4)
+        WinUser32.INSTANCE.GetWindowRect(hwnd, savedRect)
+
+        val monitor = WinUser32.INSTANCE.MonitorFromWindow(hwnd, monitorDefaultToNearest)
+        val info = IntArray(10)
+        info[0] = 40
+        val hasMonitor = monitor != null && WinUser32.INSTANCE.GetMonitorInfoW(monitor, info)
+
+        val x: Int
+        val y: Int
+        val w: Int
+        val h: Int
+        if (hasMonitor) {
+            x = info[1]
+            y = info[2]
+            w = info[3] - info[1]
+            h = info[4] - info[2]
+        } else {
+            val bounds = frame.graphicsConfiguration.bounds
+            x = bounds.x
+            y = bounds.y
+            w = bounds.width
+            h = bounds.height
+        }
+
+        val fullscreenStyle = (savedStyle and wsOverlappedWindow.inv() and wsMaximize.inv()) or wsPopup or wsVisible
+        WinUser32.INSTANCE.SetWindowLongW(hwnd, gwlStyle, fullscreenStyle)
+        WinUser32.INSTANCE.SetWindowPos(hwnd, null, x, y, w, h, swpFrameChanged or swpShowWindow)
+        frame.revalidate()
+        frame.repaint()
+        Pair(savedStyle, savedRect)
+    }.getOrNull()
+}
+
+private fun exitBorderlessFullscreen(
+    frame: java.awt.Frame,
+    savedStyle: Int?,
+    savedRect: IntArray?,
+    wasMaximized: Boolean
+) {
     if (!frame.isDisplayable) return
     runCatching {
         val hwnd = com.sun.jna.Native.getWindowPointer(frame) ?: return@runCatching
         val gwlStyle = -16
         val wsPopup = 0x80000000.toInt()
+        val wsVisible = 0x10000000
+        val wsMaximize = 0x01000000
         val wsOverlappedWindow = 0x00CF0000
-        val swpFlags = 0x0001 or 0x0002 or 0x0004 or 0x0020
-        val currentStyle = WinUser32.INSTANCE.GetWindowLongW(hwnd, gwlStyle)
-        val restoredStyle = (currentStyle and wsPopup.inv()) or wsOverlappedWindow
+        val swpNoSize = 0x0001
+        val swpNoMove = 0x0002
+        val swpNoZOrder = 0x0004
+        val swpFrameChanged = 0x0020
+        val swpShowWindow = 0x0040
+        val swMaximize = 3
+
+        val baseStyle = savedStyle ?: WinUser32.INSTANCE.GetWindowLongW(hwnd, gwlStyle)
+        val restoredStyle = (baseStyle and wsPopup.inv() and wsMaximize.inv()) or wsOverlappedWindow or wsVisible
         WinUser32.INSTANCE.SetWindowLongW(hwnd, gwlStyle, restoredStyle)
-        WinUser32.INSTANCE.SetWindowPos(hwnd, null, 0, 0, 0, 0, swpFlags)
+
+        if (wasMaximized) {
+            WinUser32.INSTANCE.SetWindowPos(hwnd, null, 0, 0, 0, 0, swpNoSize or swpNoMove or swpNoZOrder or swpFrameChanged)
+            WinUser32.INSTANCE.ShowWindow(hwnd, swMaximize)
+            SwingUtilities.invokeLater {
+                frame.extendedState = java.awt.Frame.MAXIMIZED_BOTH
+                frame.revalidate()
+                frame.repaint()
+            }
+        } else if (savedRect != null && (savedRect[2] - savedRect[0]) >= 400 && (savedRect[3] - savedRect[1]) >= 300) {
+            val rx = savedRect[0]
+            val ry = savedRect[1]
+            val rw = savedRect[2] - savedRect[0]
+            val rh = savedRect[3] - savedRect[1]
+            WinUser32.INSTANCE.SetWindowPos(hwnd, null, rx, ry, rw, rh, swpNoZOrder or swpFrameChanged or swpShowWindow)
+            frame.revalidate()
+            frame.repaint()
+        } else {
+            WinUser32.INSTANCE.SetWindowPos(hwnd, null, 0, 0, 0, 0, swpNoSize or swpNoMove or swpNoZOrder or swpFrameChanged or swpShowWindow)
+            frame.revalidate()
+            frame.repaint()
+        }
     }
 }
 fun main() {
@@ -674,69 +760,29 @@ fun main() {
             position = WindowPosition(Alignment.Center)
         )
         var prevWasMaximized by remember { mutableStateOf(false) }
-    var savedBounds by remember { mutableStateOf<java.awt.Rectangle?>(null) }
-    var appFrame by remember { mutableStateOf<java.awt.Frame?>(null) }
-    val isFullscreen = windowState.placement == WindowPlacement.Fullscreen
+        var savedWinStyle by remember { mutableStateOf<Int?>(null) }
+        var savedWinRect by remember { mutableStateOf<IntArray?>(null) }
+        var appFrame by remember { mutableStateOf<java.awt.Frame?>(null) }
+        var isFullscreen by remember { mutableStateOf(false) }
 
-    val toggleFullscreen: () -> Unit = {
-        val frame = appFrame
-        if (windowState.placement == WindowPlacement.Fullscreen) {
-            val device = frame?.graphicsConfiguration?.device
-            if (device != null && device.fullScreenWindow === frame) {
-                device.fullScreenWindow = null
-            }
-            frame?.isAlwaysOnTop = false
-            windowState.placement = WindowPlacement.Floating
-
-            javax.swing.Timer(120) {
-                if (frame != null && windowState.placement != WindowPlacement.Fullscreen) {
-                    forceRestoreWindowFrame(frame)
-                    if (prevWasMaximized) {
-                        frame.extendedState = java.awt.Frame.NORMAL
-                        SwingUtilities.invokeLater {
-                            frame.extendedState = java.awt.Frame.MAXIMIZED_BOTH
-                            windowState.placement = WindowPlacement.Maximized
-                            frame.revalidate()
-                            frame.repaint()
-                        }
-                    } else {
-                        val screen = frame.graphicsConfiguration?.bounds
-                        val saved = savedBounds
-                        val target = if (
-                            saved != null &&
-                            saved.width >= 880 &&
-                            saved.height >= 560 &&
-                            (screen == null || saved.width < screen.width - 10 || saved.height < screen.height - 10)
-                        ) {
-                            saved
-                        } else {
-                            val sx = screen?.x ?: 0
-                            val sy = screen?.y ?: 0
-                            val sw = screen?.width ?: 1280
-                            val sh = screen?.height ?: 720
-                            java.awt.Rectangle(sx + (sw - 1040) / 2, sy + (sh - 650) / 2, 1040, 650)
-                        }
-                        frame.extendedState = java.awt.Frame.NORMAL
-                        frame.bounds = target
-                        frame.revalidate()
-                        frame.repaint()
+        val toggleFullscreen: () -> Unit = {
+            val frame = appFrame
+            if (frame != null) {
+                if (isFullscreen) {
+                    isFullscreen = false
+                    exitBorderlessFullscreen(frame, savedWinStyle, savedWinRect, prevWasMaximized)
+                } else {
+                    prevWasMaximized = windowState.placement == WindowPlacement.Maximized ||
+                        (frame.extendedState and java.awt.Frame.MAXIMIZED_BOTH) != 0
+                    val snapshot = enterBorderlessFullscreen(frame)
+                    if (snapshot != null) {
+                        savedWinStyle = snapshot.first
+                        savedWinRect = snapshot.second
+                        isFullscreen = true
                     }
-                    frame.toFront()
                 }
-            }.apply {
-                isRepeats = false
-                start()
             }
-        } else {
-            val wasMax = windowState.placement == WindowPlacement.Maximized ||
-                (frame != null && (frame.extendedState and java.awt.Frame.MAXIMIZED_BOTH) != 0)
-            prevWasMaximized = wasMax
-            if (!wasMax && frame != null) {
-                savedBounds = frame.bounds
-            }
-            windowState.placement = WindowPlacement.Fullscreen
         }
-    }
 
         val closeApp = {
             videoPlayer.release()
@@ -1491,21 +1537,17 @@ private fun DesktopMusicApp(
                         targetState = Pair(activeTab, activePlaylistId),
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
-                            val forward = targetState.first.ordinal >= initialState.first.ordinal
-                            (fadeIn(animationSpec = tween<Float>(220, easing = FastOutSlowInEasing)) +
-                                slideInVertically(animationSpec = tween<IntOffset>(240, easing = FastOutSlowInEasing)) {
-                                    if (forward) it / 22 else -it / 22
-                                } +
-                                scaleIn(animationSpec = tween<Float>(220, easing = FastOutSlowInEasing), initialScale = 0.99f))
-                                .togetherWith(
-                                    fadeOut(animationSpec = tween<Float>(130, easing = FastOutSlowInEasing)) +
-                                        slideOutVertically(animationSpec = tween<IntOffset>(160, easing = FastOutSlowInEasing)) {
-                                            if (forward) -it / 26 else it / 26
-                                        } +
-                                        scaleOut(animationSpec = tween<Float>(130, easing = FastOutSlowInEasing), targetScale = 0.99f)
-                                )
-                                .using(SizeTransform(clip = true))
-                        }
+                val touchesVideo = initialState.first == AppTab.VIDEO || targetState.first == AppTab.VIDEO
+                if (touchesVideo) {
+                    androidx.compose.animation.EnterTransition.None.togetherWith(
+                        androidx.compose.animation.ExitTransition.None
+                    )
+                } else {
+                    fadeIn(animationSpec = tween<Float>(120, easing = FastOutSlowInEasing)).togetherWith(
+                        fadeOut(animationSpec = tween<Float>(80, easing = FastOutSlowInEasing))
+                    )
+                }
+            }
                     ) { (tab, _) ->
                         when (tab) {
                             AppTab.LIBRARY -> LibraryView(
