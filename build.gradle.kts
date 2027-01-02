@@ -35,8 +35,8 @@ compose.desktop {
         mainClass = "MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
-            packageName = "MusicPlayerDesktop"
-            packageVersion = "1.0.0"
+            packageName = "Mediaku"
+            packageVersion = "2.0.0"
             modules(
                 "java.desktop",
                 "java.prefs",
@@ -46,7 +46,7 @@ compose.desktop {
             )
             windows {
                 perUserInstall = true
-                menuGroup = "MusicPlayer"
+                menuGroup = "Mediaku"
                 dirChooser = true
             }
         }
