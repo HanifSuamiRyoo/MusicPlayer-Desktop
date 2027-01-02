@@ -54,17 +54,16 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.awt.Canvas
 import java.awt.event.HierarchyEvent
 import java.awt.event.HierarchyListener
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.MouseMotionAdapter
 import java.io.File
+import java.util.Base64
 import java.util.Locale
-import javax.swing.JFileChooser
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
-import javax.swing.filechooser.FileNameExtensionFilter
 
 data class VideoPalette(
     val capsuleBg: Color,
@@ -80,6 +79,14 @@ data class VideoPalette(
     val accentContent: Color
 )
 
+private data class VideoFolderGroup(
+    val id: String,
+    val name: String,
+    val path: File?,
+    val isRootLooseGroup: Boolean,
+    val videos: List<File>
+)
+
 private enum class VideoMenuPanel {
     NONE,
     SPEED,
@@ -92,6 +99,8 @@ private val VIDEO_EXTENSIONS = setOf(
 )
 
 private val SPEED_OPTIONS = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
+
+private val isVideoDialogOpen = AtomicBoolean(false)
 
 private fun formatVideoTime(ms: Long): String {
     val totalSeconds = (ms.coerceAtLeast(0L)) / 1000L
@@ -125,6 +134,45 @@ private fun formatSpeed(speed: Double): String {
     }
 }
 
+private fun naturalCompare(a: String, b: String): Int {
+    val s1 = a.lowercase(Locale.ROOT)
+    val s2 = b.lowercase(Locale.ROOT)
+    var i = 0
+    var j = 0
+    while (i < s1.length && j < s2.length) {
+        val c1 = s1[i]
+        val c2 = s2[j]
+        if (c1.isDigit() && c2.isDigit()) {
+            val start1 = i
+            val start2 = j
+            while (i < s1.length && s1[i].isDigit()) i++
+            while (j < s2.length && s2[j].isDigit()) j++
+            var nz1 = start1
+            while (nz1 < i && s1[nz1] == '0') nz1++
+            var nz2 = start2
+            while (nz2 < j && s2[nz2] == '0') nz2++
+            val len1 = i - nz1
+            val len2 = j - nz2
+            if (len1 != len2) return len1 - len2
+            var k = 0
+            while (k < len1) {
+                val d1 = s1[nz1 + k]
+                val d2 = s2[nz2 + k]
+                if (d1 != d2) return d1 - d2
+                k++
+            }
+            val rawLen1 = i - start1
+            val rawLen2 = j - start2
+            if (rawLen1 != rawLen2) return rawLen1 - rawLen2
+        } else {
+            if (c1 != c2) return c1 - c2
+            i++
+            j++
+        }
+    }
+    return s1.length - s2.length
+}
+
 private fun scanVideoFolder(folder: File): List<File> {
     if (!folder.exists() || !folder.isDirectory) return emptyList()
     return runCatching {
@@ -133,38 +181,190 @@ private fun scanVideoFolder(folder: File): List<File> {
             .filter { file ->
                 file.isFile && file.extension.lowercase(Locale.ROOT) in VIDEO_EXTENSIONS
             }
-            .sortedBy { it.name.lowercase(Locale.ROOT) }
+            .sortedWith { a, b ->
+                val cmp = naturalCompare(a.name, b.name)
+                if (cmp != 0) cmp else naturalCompare(a.absolutePath, b.absolutePath)
+            }
             .toList()
     }.getOrDefault(emptyList())
 }
 
-private fun chooseVideoFolder(initial: File, onSelected: (File) -> Unit) {
-    SwingUtilities.invokeLater {
-        val chooser = JFileChooser(initial.takeIf { it.exists() }).apply {
-            dialogTitle = "Pilih Folder Video"
-            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-            isAcceptAllFileFilterUsed = false
+private fun buildVideoGroups(rootFolder: File, videos: List<File>): List<VideoFolderGroup> {
+    if (videos.isEmpty()) return emptyList()
+    val rootNormalized = runCatching { rootFolder.canonicalFile }
+        .getOrDefault(rootFolder.absoluteFile.normalize())
+
+    val buckets = linkedMapOf<String, MutableList<File>>()
+    val bucketFolder = mutableMapOf<String, File?>()
+    val bucketName = mutableMapOf<String, String>()
+    val bucketIsLoose = mutableMapOf<String, Boolean>()
+
+    for (file in videos) {
+        val parent = file.parentFile?.let {
+            runCatching { it.canonicalFile }.getOrDefault(it.absoluteFile.normalize())
         }
-        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION && chooser.selectedFile != null) {
-            onSelected(chooser.selectedFile)
+        val relPath = if (parent != null) {
+            parent.relativeToOrNull(rootNormalized)?.path.orEmpty()
+        } else {
+            ""
+        }
+        val isLoose = relPath.isBlank()
+        val id = if (isLoose) "__ROOT__" else relPath.replace('\\', '/').lowercase(Locale.ROOT)
+        if (!buckets.containsKey(id)) {
+            buckets[id] = mutableListOf()
+            bucketFolder[id] = if (isLoose) rootNormalized else parent
+            bucketName[id] = if (isLoose) {
+                "Video Lainnya"
+            } else {
+                relPath.split('\\', '/').filter { it.isNotBlank() }.joinToString(" / ")
+            }
+            bucketIsLoose[id] = isLoose
+        }
+        buckets[id]?.add(file)
+    }
+
+    val groups = buckets.map { (id, files) ->
+        val sortedFiles = files.sortedWith { a, b ->
+            val cmp = naturalCompare(a.name, b.name)
+            if (cmp != 0) cmp else naturalCompare(a.absolutePath, b.absolutePath)
+        }
+        VideoFolderGroup(
+            id = id,
+            name = bucketName[id] ?: "Video Lainnya",
+            path = bucketFolder[id],
+            isRootLooseGroup = bucketIsLoose[id] == true,
+            videos = sortedFiles
+        )
+    }
+
+    return groups.sortedWith { a, b ->
+        when {
+            a.isRootLooseGroup && !b.isRootLooseGroup -> 1
+            !a.isRootLooseGroup && b.isRootLooseGroup -> -1
+            else -> naturalCompare(a.name, b.name)
         }
     }
 }
 
+private fun runWindowsDialogScript(script: String): String? {
+    val encoded = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
+    val process = ProcessBuilder(
+        "powershell.exe",
+        "-NoProfile",
+        "-Sta",
+        "-WindowStyle", "Hidden",
+        "-EncodedCommand", encoded
+    )
+        .redirectError(ProcessBuilder.Redirect.DISCARD)
+        .start()
+    val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+    process.waitFor()
+    return output.ifEmpty { null }
+}
+
+private fun chooseVideoFolder(initial: File, onSelected: (File) -> Unit) {
+    if (!isVideoDialogOpen.compareAndSet(false, true)) return
+    Thread {
+        try {
+            val safeInitial = if (initial.exists() && initial.isDirectory) {
+                initial.absolutePath.replace("'", "''")
+            } else {
+                ""
+            }
+            val script = """
+                [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+                Add-Type -AssemblyName System.Windows.Forms
+                [System.Windows.Forms.Application]::EnableVisualStyles()
+                ${'$'}dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+                ${'$'}dialog.Description = 'Pilih Folder Video'
+                ${'$'}dialog.ShowNewFolderButton = ${'$'}true
+                if ('$safeInitial' -ne '') {
+                    ${'$'}dialog.SelectedPath = '$safeInitial'
+                }
+                ${'$'}owner = New-Object System.Windows.Forms.Form
+                ${'$'}owner.TopMost = ${'$'}true
+                ${'$'}owner.ShowInTaskbar = ${'$'}false
+                ${'$'}owner.FormBorderStyle = 'None'
+                ${'$'}owner.Opacity = 0
+                ${'$'}owner.Width = 0
+                ${'$'}owner.Height = 0
+                ${'$'}owner.StartPosition = 'CenterScreen'
+                ${'$'}owner.Show()
+                ${'$'}owner.Activate()
+                ${'$'}owner.TopMost = ${'$'}false
+                ${'$'}res = ${'$'}dialog.ShowDialog(${'$'}owner)
+                ${'$'}owner.Dispose()
+                if (${'$'}res -eq [System.Windows.Forms.DialogResult]::OK -and ${'$'}dialog.SelectedPath) {
+                    Write-Output ${'$'}dialog.SelectedPath
+                }
+            """.trimIndent()
+            val output = runWindowsDialogScript(script)
+            if (output != null) {
+                val selected = File(output)
+                if (selected.exists() && selected.isDirectory) {
+                    SwingUtilities.invokeLater { onSelected(selected) }
+                }
+            }
+        } catch (e: Exception) {
+            // Biar aplikasi tetap aman kalau dialog gagal dibuka
+        } finally {
+            isVideoDialogOpen.set(false)
+        }
+    }.apply { isDaemon = true }.start()
+}
+
 private fun chooseSubtitleFile(initial: File, onSelected: (File) -> Unit) {
-    SwingUtilities.invokeLater {
-        val chooser = JFileChooser(initial.takeIf { it.exists() }).apply {
-            dialogTitle = "Pilih File Subtitle"
-            fileSelectionMode = JFileChooser.FILES_ONLY
-            fileFilter = FileNameExtensionFilter(
-                "File Subtitle (*.srt, *.ass, *.ssa, *.vtt, *.sub)",
-                "srt", "ass", "ssa", "vtt", "sub"
-            )
+    if (!isVideoDialogOpen.compareAndSet(false, true)) return
+    Thread {
+        try {
+            val parentDir = initial.parentFile
+            val initialDir = when {
+                initial.exists() && initial.isDirectory -> initial
+                parentDir != null && parentDir.exists() -> parentDir
+                else -> null
+            }
+            val safeInitial = initialDir?.absolutePath?.replace("'", "''") ?: ""
+            val script = """
+                [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+                Add-Type -AssemblyName System.Windows.Forms
+                [System.Windows.Forms.Application]::EnableVisualStyles()
+                ${'$'}dialog = New-Object System.Windows.Forms.OpenFileDialog
+                ${'$'}dialog.Title = 'Pilih File Subtitle'
+                ${'$'}dialog.Filter = 'File Subtitle (*.srt;*.ass;*.ssa;*.vtt;*.sub)|*.srt;*.ass;*.ssa;*.vtt;*.sub|Semua File (*.*)|*.*'
+                ${'$'}dialog.Multiselect = ${'$'}false
+                if ('$safeInitial' -ne '') {
+                    ${'$'}dialog.InitialDirectory = '$safeInitial'
+                }
+                ${'$'}owner = New-Object System.Windows.Forms.Form
+                ${'$'}owner.TopMost = ${'$'}true
+                ${'$'}owner.ShowInTaskbar = ${'$'}false
+                ${'$'}owner.FormBorderStyle = 'None'
+                ${'$'}owner.Opacity = 0
+                ${'$'}owner.Width = 0
+                ${'$'}owner.Height = 0
+                ${'$'}owner.StartPosition = 'CenterScreen'
+                ${'$'}owner.Show()
+                ${'$'}owner.Activate()
+                ${'$'}owner.TopMost = ${'$'}false
+                ${'$'}res = ${'$'}dialog.ShowDialog(${'$'}owner)
+                ${'$'}owner.Dispose()
+                if (${'$'}res -eq [System.Windows.Forms.DialogResult]::OK -and ${'$'}dialog.FileName) {
+                    Write-Output ${'$'}dialog.FileName
+                }
+            """.trimIndent()
+            val output = runWindowsDialogScript(script)
+            if (output != null) {
+                val selected = File(output)
+                if (selected.exists() && selected.isFile) {
+                    SwingUtilities.invokeLater { onSelected(selected) }
+                }
+            }
+        } catch (e: Exception) {
+            // Biar aplikasi tetap aman kalau dialog gagal dibuka
+        } finally {
+            isVideoDialogOpen.set(false)
         }
-        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION && chooser.selectedFile != null) {
-            onSelected(chooser.selectedFile)
-        }
-    }
+    }.apply { isDaemon = true }.start()
 }
 
 @Composable
@@ -190,6 +390,8 @@ fun VideoTabView(
     val errorMessage by videoPlayer.errorMessage.collectAsState()
 
     var videos by remember { mutableStateOf<List<File>>(emptyList()) }
+    var groups by remember { mutableStateOf<List<VideoFolderGroup>>(emptyList()) }
+    var selectedFolderId by remember { mutableStateOf<String?>(null) }
     var isScanning by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
@@ -210,16 +412,61 @@ fun VideoTabView(
     val focusRequester = remember { FocusRequester() }
     val showVideoCanvas = isCanvasVisible && (currentFile != null || pendingVideoFile != null)
 
-    val filteredVideos = remember(videos, searchQuery) {
-        val q = searchQuery.trim().lowercase(Locale.ROOT)
-        if (q.isEmpty()) videos
-        else videos.filter { it.name.lowercase(Locale.ROOT).contains(q) }
+    val hasMultipleGroups = groups.size > 1
+    val activeGroup = remember(groups, selectedFolderId) {
+        selectedFolderId?.let { id -> groups.firstOrNull { it.id == id } }
+    }
+    val currentGroup = remember(currentFile, groups) {
+        val curPath = currentFile?.absolutePath ?: return@remember null
+        groups.firstOrNull { g -> g.videos.any { it.absolutePath == curPath } }
+    }
+    val trimmedQuery = searchQuery.trim().lowercase(Locale.ROOT)
+    val showFolderList = hasMultipleGroups && activeGroup == null && trimmedQuery.isEmpty()
+
+    val displayedVideos = remember(videos, groups, activeGroup, hasMultipleGroups, trimmedQuery) {
+        if (activeGroup != null) {
+            val list = if (trimmedQuery.isEmpty()) {
+                activeGroup.videos
+            } else {
+                activeGroup.videos.filter { it.name.lowercase(Locale.ROOT).contains(trimmedQuery) }
+            }
+            list.map { file -> Pair<VideoFolderGroup?, File>(null, file) }
+        } else if (trimmedQuery.isEmpty()) {
+            val list = groups.firstOrNull()?.videos ?: videos
+            list.map { file -> Pair<VideoFolderGroup?, File>(null, file) }
+        } else {
+            groups.flatMap { group ->
+                val folderMatches = hasMultipleGroups && group.name.lowercase(Locale.ROOT).contains(trimmedQuery)
+                group.videos
+                    .filter { file -> folderMatches || file.name.lowercase(Locale.ROOT).contains(trimmedQuery) }
+                    .map { file ->
+                        val labelGroup = if (hasMultipleGroups) group else null
+                        Pair(labelGroup, file)
+                    }
+            }
+        }
+    }
+
+    val firstVideo = activeGroup?.videos?.firstOrNull()
+        ?: groups.firstOrNull()?.videos?.firstOrNull()
+        ?: videos.firstOrNull()
+
+    LaunchedEffect(videoFolder) {
+        selectedFolderId = null
+        searchQuery = ""
     }
 
     LaunchedEffect(videoFolder, refreshTrigger) {
         isScanning = true
-        videos = withContext(Dispatchers.IO) {
-            scanVideoFolder(videoFolder)
+        val (scanned, grouped) = withContext(Dispatchers.IO) {
+            val list = scanVideoFolder(videoFolder)
+            val grps = buildVideoGroups(videoFolder, list)
+            Pair(list, grps)
+        }
+        videos = scanned
+        groups = grouped
+        if (selectedFolderId != null && grouped.none { it.id == selectedFolderId }) {
+            selectedFolderId = null
         }
         isScanning = false
     }
@@ -371,7 +618,12 @@ fun VideoTabView(
     }
 
     fun playAdjacent(offset: Int) {
-        val list = filteredVideos.ifEmpty { videos }
+        val list = when {
+            currentGroup != null && currentGroup.videos.isNotEmpty() -> currentGroup.videos
+            trimmedQuery.isNotEmpty() && displayedVideos.isNotEmpty() -> displayedVideos.map { it.second }
+            activeGroup != null && activeGroup.videos.isNotEmpty() -> activeGroup.videos
+            else -> videos
+        }
         if (list.isEmpty()) return
         val curIdx = currentFile?.let { cur ->
             list.indexOfFirst { it.absolutePath == cur.absolutePath }
@@ -405,6 +657,28 @@ fun VideoTabView(
         volume < 0.5 -> Icons.Rounded.VolumeDown
         else -> Icons.Rounded.VolumeUp
     }
+
+    val headerTitle = activeGroup?.name ?: "Daftar Video"
+    val headerSubtitle = when {
+        isScanning -> "Memindai folder..."
+        activeGroup != null -> "${activeGroup.videos.size} video"
+        hasMultipleGroups -> "${groups.size} folder • ${videos.size} video di ${videoFolder.name.ifBlank { "Video" }}"
+        groups.size == 1 && !groups[0].isRootLooseGroup -> "${videos.size} video di ${groups[0].name}"
+        else -> "${videos.size} video di ${videoFolder.name.ifBlank { "Video" }}"
+    }
+    val searchPlaceholder = if (activeGroup != null) {
+        "Cari di ${activeGroup.name}..."
+    } else if (hasMultipleGroups) {
+        "Cari folder atau video..."
+    } else {
+        "Cari video..."
+    }
+
+    val playingFolderLabel = currentGroup?.takeIf { hasMultipleGroups && !it.isRootLooseGroup }?.name
+    val topMetaText = currentFile?.let { file ->
+        val base = "${file.extension.uppercase(Locale.ROOT)} • ${formatFileSize(file.length())}"
+        if (playingFolderLabel != null) "$playingFolderLabel • $base" else base
+    } ?: "Pilih file video di sebelah kiri buat mulai nonton"
 
     Row(
         modifier = Modifier
@@ -461,8 +735,8 @@ fun VideoTabView(
     ) {
         AnimatedVisibility(
             visible = !isFullscreen && showSidebarList,
-            enter = fadeIn(animationSpec = tween<Float>(180)),
-            exit = fadeOut(animationSpec = tween<Float>(140))
+            enter = fadeIn(animationSpec = tween<Float>(120)),
+            exit = fadeOut(animationSpec = tween<Float>(100))
         ) {
             Row(modifier = Modifier.fillMaxHeight()) {
                 Column(
@@ -477,20 +751,41 @@ fun VideoTabView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "Daftar Video",
-                                color = palette.primaryText,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (isScanning) "Memindai folder..." else "${videos.size} video di ${videoFolder.name.ifBlank { "Video" }}",
-                                color = palette.secondaryText,
-                                fontSize = 11.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (activeGroup != null) {
+                                VideoIconButton(
+                                    icon = Icons.Rounded.ChevronLeft,
+                                    contentDescription = "Kembali ke Daftar Folder",
+                                    palette = palette,
+                                    size = 28.dp,
+                                    iconSize = 19.dp,
+                                    onClick = {
+                                        selectedFolderId = null
+                                        searchQuery = ""
+                                    }
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = headerTitle,
+                                    color = palette.primaryText,
+                                    fontSize = if (activeGroup != null) 15.5.sp else 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = headerSubtitle,
+                                    color = palette.secondaryText,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             VideoIconButton(
@@ -537,7 +832,13 @@ fun VideoTabView(
                         Spacer(Modifier.width(7.dp))
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
-                                Text("Cari video...", color = palette.mutedText, fontSize = 12.sp)
+                                Text(
+                                    text = searchPlaceholder,
+                                    color = palette.mutedText,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             BasicTextField(
                                 value = searchQuery,
@@ -569,7 +870,7 @@ fun VideoTabView(
                     HorizontalDivider(thickness = 1.dp, color = palette.border)
                     Spacer(Modifier.height(8.dp))
 
-                    if (filteredVideos.isEmpty() && !isScanning) {
+                    if (videos.isEmpty() && !isScanning) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
@@ -583,7 +884,7 @@ fun VideoTabView(
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = if (videos.isEmpty()) "Folder video masih kosong" else "Video nggak ketemu",
+                                    text = "Folder video masih kosong",
                                     color = palette.primaryText,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -595,15 +896,54 @@ fun VideoTabView(
                                     fontSize = 11.sp,
                                     textAlign = TextAlign.Center
                                 )
-                                if (videos.isEmpty()) {
-                                    Spacer(Modifier.height(12.dp))
-                                    VideoPillButton(
-                                        label = "Pilih Folder Video",
-                                        icon = Icons.Rounded.FolderOpen,
-                                        palette = palette,
-                                        onClick = { chooseVideoFolder(videoFolder, onChangeFolder) }
-                                    )
-                                }
+                                Spacer(Modifier.height(12.dp))
+                                VideoPillButton(
+                                    label = "Pilih Folder Video",
+                                    icon = Icons.Rounded.FolderOpen,
+                                    palette = palette,
+                                    onClick = { chooseVideoFolder(videoFolder, onChangeFolder) }
+                                )
+                            }
+                        }
+                    } else if (showFolderList) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            contentPadding = PaddingValues(bottom = 10.dp)
+                        ) {
+                            items(groups, key = { it.id }) { group ->
+                                val containsCurrent = currentGroup?.id == group.id
+                                VideoFolderItem(
+                                    group = group,
+                                    containsCurrent = containsCurrent,
+                                    isPlaying = containsCurrent && isPlaying,
+                                    palette = palette,
+                                    onClick = {
+                                        selectedFolderId = group.id
+                                        searchQuery = ""
+                                    }
+                                )
+                            }
+                        }
+                    } else if (displayedVideos.isEmpty() && !isScanning) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = palette.mutedText,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "Video nggak ketemu",
+                                    color = palette.primaryText,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     } else {
@@ -612,10 +952,11 @@ fun VideoTabView(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             contentPadding = PaddingValues(bottom = 10.dp)
                         ) {
-                            items(filteredVideos, key = { it.absolutePath }) { file ->
+                            items(displayedVideos, key = { it.second.absolutePath }) { (groupLabel, file) ->
                                 val isSelected = currentFile?.absolutePath == file.absolutePath
                                 VideoListItem(
                                     file = file,
+                                    folderLabel = groupLabel?.name,
                                     isSelected = isSelected,
                                     isPlaying = isSelected && isPlaying,
                                     palette = palette,
@@ -669,8 +1010,7 @@ fun VideoTabView(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = currentFile?.let { "${it.extension.uppercase(Locale.ROOT)} • ${formatFileSize(it.length())}" }
-                                ?: "Pilih file video di sebelah kiri buat mulai nonton",
+                            text = topMetaText,
                             color = palette.mutedText,
                             fontSize = 11.sp,
                             maxLines = 1,
@@ -808,12 +1148,12 @@ fun VideoTabView(
                                 palette = palette,
                                 onClick = { chooseVideoFolder(videoFolder, onChangeFolder) }
                             )
-                            if (videos.isNotEmpty()) {
+                            if (firstVideo != null) {
                                 VideoPillButton(
                                     label = "Putar Video Pertama",
                                     icon = Icons.Rounded.PlayArrow,
                                     palette = palette,
-                                    onClick = { startVideo(videos.first()) }
+                                    onClick = { startVideo(firstVideo) }
                                 )
                             }
                         }
@@ -946,8 +1286,8 @@ fun VideoTabView(
                                     .clip(CircleShape)
                                     .background(palette.accentBg)
                                     .clickable {
-                                        if (currentFile == null && videos.isNotEmpty()) {
-                                            startVideo(videos.first())
+                                        if (currentFile == null && firstVideo != null) {
+                                            startVideo(firstVideo)
                                         } else {
                                             videoPlayer.togglePlayPause()
                                             interactionTick++
@@ -1071,6 +1411,87 @@ fun VideoTabView(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VideoFolderItem(
+    group: VideoFolderGroup,
+    containsCurrent: Boolean,
+    isPlaying: Boolean,
+    palette: VideoPalette,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
+    val bg = when {
+        containsCurrent -> palette.selectedBg
+        hovered -> palette.hoverBg
+        else -> Color.Transparent
+    }
+    val borderColor = when {
+        containsCurrent -> palette.selectedBorder
+        hovered -> palette.border
+        else -> Color.Transparent
+    }
+    val iconVector = when {
+        isPlaying -> Icons.Rounded.Pause
+        containsCurrent -> Icons.Rounded.PlayArrow
+        group.isRootLooseGroup -> Icons.Rounded.VideoLibrary
+        hovered -> Icons.Rounded.FolderOpen
+        else -> Icons.Rounded.Folder
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (containsCurrent) palette.accentBg else palette.capsuleBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                iconVector,
+                contentDescription = null,
+                tint = if (containsCurrent) palette.accentContent else palette.primaryText.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = group.name,
+                color = palette.primaryText,
+                fontSize = 12.5.sp,
+                fontWeight = if (containsCurrent || hovered) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (containsCurrent) "${group.videos.size} video • Sedang diputar" else "${group.videos.size} video",
+                color = if (containsCurrent) palette.secondaryText else palette.mutedText,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = if (hovered || containsCurrent) palette.primaryText else palette.mutedText,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -1251,6 +1672,7 @@ private fun VideoTrackOptionRow(
 @Composable
 private fun VideoListItem(
     file: File,
+    folderLabel: String? = null,
     isSelected: Boolean,
     isPlaying: Boolean,
     palette: VideoPalette,
@@ -1268,6 +1690,15 @@ private fun VideoListItem(
         isSelected -> palette.selectedBorder
         hovered -> palette.border
         else -> Color.Transparent
+    }
+    val metaText = buildString {
+        if (!folderLabel.isNullOrBlank()) {
+            append(folderLabel)
+            append(" • ")
+        }
+        append(file.extension.uppercase(Locale.ROOT))
+        append(" • ")
+        append(formatFileSize(file.length()))
     }
 
     Row(
@@ -1306,7 +1737,7 @@ private fun VideoListItem(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${file.extension.uppercase(Locale.ROOT)} • ${formatFileSize(file.length())}",
+                text = metaText,
                 color = palette.mutedText,
                 fontSize = 10.5.sp,
                 maxLines = 1,
