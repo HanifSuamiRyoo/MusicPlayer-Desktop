@@ -31,7 +31,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $url = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261210/mpv-dev-x86_64-20261210-git-afd386480c.7z"
           $archive = "mpv-dev.7z"
-          $appDir = "build/compose/binaries/main/app/MusicPlayerDesktop"
+          $appDir = "build\compose\binaries\main\app\Mediaku"
           $extractDir = "mpv-extract"
 
           Write-Host "Downloading libmpv..."
@@ -62,10 +62,10 @@ jobs:
       - name: Zip Portable App
         shell: pwsh
         run: |
-          Compress-Archive -Path "build/compose/binaries/main/app/MusicPlayerDesktop/*" -DestinationPath "MusicPlayerDesktop-Windows-Portable.zip"
+          Compress-Archive -Path "build/compose/binaries/main/app/Mediaku/*" -DestinationPath "Mediaku-Windows-Portable.zip"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MusicPlayerDesktop-Windows
-          path: MusicPlayerDesktop-Windows-Portable.zip
+          name: Mediaku-Windows
+          path: Mediaku-Windows-Portable.zip
