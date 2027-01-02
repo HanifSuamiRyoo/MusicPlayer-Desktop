@@ -552,18 +552,75 @@ private fun openExternalUrl(url: String, onError: (String) -> Unit) {
     }
 }
 
-private fun chooseMusicFolder(initial: File, onSelected: (File) -> Unit) {
-    SwingUtilities.invokeLater {
-        val chooser = JFileChooser(initial.takeIf { it.exists() }).apply {
-            dialogTitle = "Pilih Folder Musik"
-            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-            isAcceptAllFileFilterUsed = false
+private val isFolderDialogOpen = java.util.concurrent.atomic.AtomicBoolean(false)
+
+@Suppress("UNUSED_PARAMETER")
+private fun chooseMusicFolder(
+    initial: File,
+    parent: java.awt.Component? = null,
+    onSelected: (File) -> Unit
+) {
+    if (!isFolderDialogOpen.compareAndSet(false, true)) return
+
+    Thread {
+        try {
+            val safeInitial = if (initial.exists() && initial.isDirectory) {
+                initial.absolutePath.replace("'", "''")
+            } else {
+                ""
+            }
+            val script = """
+                [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+                Add-Type -AssemblyName System.Windows.Forms
+                [System.Windows.Forms.Application]::EnableVisualStyles()
+                ${'$'}dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+                ${'$'}dialog.Description = 'Pilih Folder Musik'
+                ${'$'}dialog.ShowNewFolderButton = ${'$'}true
+                if ('$safeInitial' -ne '') {
+                    ${'$'}dialog.SelectedPath = '$safeInitial'
+                }
+                ${'$'}owner = New-Object System.Windows.Forms.Form
+                ${'$'}owner.TopMost = ${'$'}true
+                ${'$'}owner.ShowInTaskbar = ${'$'}false
+                ${'$'}owner.FormBorderStyle = 'None'
+                ${'$'}owner.Opacity = 0
+                ${'$'}owner.Width = 0
+                ${'$'}owner.Height = 0
+                ${'$'}owner.StartPosition = 'CenterScreen'
+                ${'$'}owner.Show()
+                ${'$'}owner.Activate()
+                ${'$'}owner.TopMost = ${'$'}false
+                ${'$'}res = ${'$'}dialog.ShowDialog(${'$'}owner)
+                ${'$'}owner.Dispose()
+                if (${'$'}res -eq [System.Windows.Forms.DialogResult]::OK -and ${'$'}dialog.SelectedPath) {
+                    Write-Output ${'$'}dialog.SelectedPath
+                }
+            """.trimIndent()
+            val encoded = java.util.Base64.getEncoder()
+                .encodeToString(script.toByteArray(Charsets.UTF_16LE))
+            val process = ProcessBuilder(
+                "powershell.exe",
+                "-NoProfile",
+                "-Sta",
+                "-WindowStyle", "Hidden",
+                "-EncodedCommand", encoded
+            )
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+            process.waitFor()
+            if (output.isNotEmpty()) {
+                val selected = File(output)
+                if (selected.exists() && selected.isDirectory) {
+                    SwingUtilities.invokeLater { onSelected(selected) }
+                }
+            }
+        } catch (e: Exception) {
+            // Biar aplikasi tetap aman kalau dialog gagal kebuka
+        } finally {
+            isFolderDialogOpen.set(false)
         }
-        val result = chooser.showOpenDialog(null)
-        if (result == JFileChooser.APPROVE_OPTION && chooser.selectedFile != null) {
-            onSelected(chooser.selectedFile)
-        }
-    }
+    }.apply { isDaemon = true }.start()
 }
 
 fun main() {
