@@ -106,8 +106,8 @@ private val prefs: Preferences = Preferences.userRoot().node("music_player_deskt
 private val rawAvatarCache = mutableMapOf<String, BufferedImage?>()
 private val avatarCache = mutableMapOf<String, ImageBitmap?>()
 
-private const val APP_NAME = "Pemutar Musik"
-private const val APP_VERSION = "1.0.0"
+private const val APP_NAME = "Mediaku"
+private const val APP_VERSION = "2.0.0"
 private const val URL_TRAKTEER = "https://trakteer.id/wtfjjdzewsmgrjlquktv"
 private const val URL_GITHUB_DESKTOP = "https://github.com/HanifSuamiRyoo/MusicPlayer-Desktop"
 private const val URL_GITHUB_ANDROID = "https://github.com/HanifSuamiRyoo/pemutar-musik"
