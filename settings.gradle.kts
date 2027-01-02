@@ -6,4 +6,4 @@ pluginManagement {
     }
 }
 
-rootProject.name = "MusicPlayerDesktop"
+rootProject.name = "Mediaku"
