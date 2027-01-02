@@ -371,7 +371,7 @@ private suspend fun extractVideoThumbnailsBatch(
                 process.waitFor()
             }
         } catch (_: Exception) {
-            // Biar aplikasi tetap jalan mulus kalau gagal bikin thumbnail
+            // Biar app tetep aman aja kalau gagal narik thumbnail
         } finally {
             runCatching {
                 if (process?.isAlive == true) process?.destroyForcibly()
@@ -541,7 +541,7 @@ private fun chooseVideoFolder(initial: File, onSelected: (File) -> Unit) {
                 Add-Type -AssemblyName System.Windows.Forms
                 [System.Windows.Forms.Application]::EnableVisualStyles()
                 ${'$'}dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-                ${'$'}dialog.Description = 'Tambah Folder Video'
+                ${'$'}dialog.Description = 'Pilih folder video yang mau dimasukin nih'
                 ${'$'}dialog.ShowNewFolderButton = ${'$'}true
                 if ('$safeInitial' -ne '') {
                     ${'$'}dialog.SelectedPath = '$safeInitial'
@@ -571,7 +571,7 @@ private fun chooseVideoFolder(initial: File, onSelected: (File) -> Unit) {
                 }
             }
         } catch (_: Exception) {
-            // Biar aplikasi tetap aman kalau dialog gagal dibuka
+            // Biar app tetep aman aja kalau dialog gagal kebuka
         } finally {
             isVideoDialogOpen.set(false)
         }
@@ -594,8 +594,8 @@ private fun chooseSubtitleFile(initial: File, onSelected: (File) -> Unit) {
                 Add-Type -AssemblyName System.Windows.Forms
                 [System.Windows.Forms.Application]::EnableVisualStyles()
                 ${'$'}dialog = New-Object System.Windows.Forms.OpenFileDialog
-                ${'$'}dialog.Title = 'Pilih File Subtitle'
-                ${'$'}dialog.Filter = 'File Subtitle (*.srt;*.ass;*.ssa;*.vtt;*.sub)|*.srt;*.ass;*.ssa;*.vtt;*.sub|Semua File (*.*)|*.*'
+                ${'$'}dialog.Title = 'Pilih file subtitle-nya nih'
+                ${'$'}dialog.Filter = 'Subtitle (*.srt;*.ass;*.ssa;*.vtt;*.sub)|*.srt;*.ass;*.ssa;*.vtt;*.sub|Semua File (*.*)|*.*'
                 ${'$'}dialog.Multiselect = ${'$'}false
                 if ('$safeInitial' -ne '') {
                     ${'$'}dialog.InitialDirectory = '$safeInitial'
@@ -625,7 +625,7 @@ private fun chooseSubtitleFile(initial: File, onSelected: (File) -> Unit) {
                 }
             }
         } catch (_: Exception) {
-            // Biar aplikasi tetap aman kalau dialog gagal dibuka
+            // Biar app tetep aman aja kalau dialog gagal kebuka
         } finally {
             isVideoDialogOpen.set(false)
         }
@@ -1014,25 +1014,25 @@ fun VideoTabView(
         else -> Icons.Rounded.VolumeUp
     }
 
-    val headerTitle = activeGroup?.name ?: "Daftar Video"
+    val headerTitle = activeGroup?.name ?: "List Video"
     val headerSubtitle = when {
-        !foldersLoaded || isScanning -> "Memindai folder..."
-        activeGroup != null -> "${activeGroup.videos.size} video"
-        groups.isEmpty() -> "0 video"
-        hasMultipleGroups -> "${groups.size} folder • ${videos.size} video"
-        else -> "1 folder • ${videos.size} video"
+        !foldersLoaded || isScanning -> "Lagi nyariin video..."
+        activeGroup != null -> "${activeGroup.videos.size} video siap putar"
+        groups.isEmpty() -> "Masih kosong nih"
+        hasMultipleGroups -> "${groups.size} folder • ${videos.size} tontonan"
+        else -> "1 folder • ${videos.size} tontonan"
     }
     val searchPlaceholder = when {
-        activeGroup != null -> "Cari di ${activeGroup.name}..."
-        groups.isNotEmpty() -> "Cari folder atau video..."
-        else -> "Cari video..."
+        activeGroup != null -> "Nyari apa di ${activeGroup.name}?"
+        groups.isNotEmpty() -> "Nyari folder atau video apa?"
+        else -> "Mau nyari video apa nih?"
     }
 
     val playingFolderLabel = currentGroup?.takeIf { hasMultipleGroups }?.name
     val topMetaText = currentFile?.let { file ->
         val base = "${file.extension.uppercase(Locale.ROOT)} • ${formatFileSize(file.length())}"
         if (playingFolderLabel != null) "$playingFolderLabel • $base" else base
-    } ?: "Pilih file video di sebelah kiri buat mulai nonton"
+    } ?: "Klik video di kiri buat gas nonton nih"
 
     Row(
         modifier = Modifier
@@ -1112,7 +1112,7 @@ fun VideoTabView(
                             if (activeGroup != null) {
                                 VideoIconButton(
                                     icon = Icons.Rounded.ChevronLeft,
-                                    contentDescription = "Kembali ke Daftar Folder",
+                                    contentDescription = "Balik ke list folder",
                                     palette = palette,
                                     size = 28.dp,
                                     iconSize = 19.dp,
@@ -1147,7 +1147,7 @@ fun VideoTabView(
                         ) {
                             VideoIconButton(
                                 icon = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh",
+                                contentDescription = "Refresh dulu",
                                 palette = palette,
                                 size = 30.dp,
                                 iconSize = 17.dp,
@@ -1214,7 +1214,7 @@ fun VideoTabView(
                         if (searchQuery.isNotEmpty()) {
                             VideoIconButton(
                                 icon = Icons.Rounded.Close,
-                                contentDescription = "Hapus",
+                                contentDescription = "Bersihin",
                                 palette = palette,
                                 size = 20.dp,
                                 iconSize = 13.dp,
@@ -1241,21 +1241,22 @@ fun VideoTabView(
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "Daftar folder masih kosong",
+                                    text = "Yah, foldernya masih kosong melompong nih",
                                     color = palette.primaryText,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "Format didukung: MP4, MKV, AVI, MOV, WEBM",
+                                    text = "Gas masukin MP4, MKV, AVI, MOV, atau WEBM ya",
                                     color = palette.mutedText,
                                     fontSize = 11.sp,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(Modifier.height(12.dp))
                                 VideoPillButton(
-                                    label = "Tambah Folder Video",
+                                    label = "Yuk tambah folder",
                                     icon = Icons.Rounded.Add,
                                     palette = palette,
                                     onClick = { chooseVideoFolder(pickerInitialDir, ::addFolder) }
@@ -1299,10 +1300,15 @@ fun VideoTabView(
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = if (trimmedQuery.isNotEmpty()) "Video nggak ketemu" else "Folder ini belum ada video",
+                                    text = if (trimmedQuery.isNotEmpty()) {
+                                        "Waduh, videonya nggak ketemu nih"
+                                    } else {
+                                        "Isi folder ini masih kosong nih"
+                                    },
                                     color = palette.primaryText,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -1355,7 +1361,7 @@ fun VideoTabView(
                 ) {
                     VideoIconButton(
                         icon = if (showSidebarList) Icons.Rounded.ChevronLeft else Icons.Rounded.FormatListBulleted,
-                        contentDescription = if (showSidebarList) "Sembunyikan Daftar" else "Tampilkan Daftar",
+                        contentDescription = if (showSidebarList) "Umpetin list" else "Munculin list",
                         palette = palette,
                         size = 30.dp,
                         iconSize = 18.dp,
@@ -1363,7 +1369,7 @@ fun VideoTabView(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = currentFile?.nameWithoutExtension ?: "Pemutar Video",
+                            text = currentFile?.nameWithoutExtension ?: "Layar Nonton",
                             color = palette.primaryText,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1381,7 +1387,7 @@ fun VideoTabView(
                     if (currentFile != null) {
                         VideoIconButton(
                             icon = Icons.Rounded.Stop,
-                            contentDescription = "Hentikan Video",
+                            contentDescription = "Udahin dulu",
                             palette = palette,
                             size = 30.dp,
                             iconSize = 17.dp,
@@ -1420,7 +1426,7 @@ fun VideoTabView(
                     )
                     VideoIconButton(
                         icon = Icons.Rounded.Close,
-                        contentDescription = "Tutup Error",
+                        contentDescription = "Tutup",
                         palette = palette,
                         size = 24.dp,
                         iconSize = 14.dp,
@@ -1462,7 +1468,7 @@ fun VideoTabView(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Tutup popup buat ngeliat video lagi",
+                            text = "Tutup popup-nya dulu biar videonya nongol lagi",
                             color = palette.secondaryText,
                             fontSize = 12.5.sp
                         )
@@ -1489,14 +1495,15 @@ fun VideoTabView(
                         }
                         Spacer(Modifier.height(14.dp))
                         Text(
-                            text = "Belum ada video diputar",
+                            text = "Aduh belum ada video yang diputar nih",
                             color = palette.primaryText,
                             fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Pilih video dari daftar di samping atau tambah folder video lain",
+                            text = "Gas pilih video di samping atau tambahin folder baru dulu yuk",
                             color = palette.secondaryText,
                             fontSize = 12.5.sp,
                             textAlign = TextAlign.Center
@@ -1511,7 +1518,7 @@ fun VideoTabView(
                             )
                             if (firstVideo != null) {
                                 VideoPillButton(
-                                    label = "Putar Video Pertama",
+                                    label = "Gas tonton pertama",
                                     icon = Icons.Rounded.PlayArrow,
                                     palette = palette,
                                     onClick = { startVideo(firstVideo) }
@@ -1624,7 +1631,7 @@ fun VideoTabView(
                         ) {
                             VideoIconButton(
                                 icon = Icons.Rounded.SkipPrevious,
-                                contentDescription = "Video Sebelumnya",
+                                contentDescription = "Video sebelumnya",
                                 palette = palette,
                                 size = 32.dp,
                                 iconSize = 20.dp,
@@ -1632,7 +1639,7 @@ fun VideoTabView(
                             )
                             VideoIconButton(
                                 icon = Icons.Rounded.Replay10,
-                                contentDescription = "Mundur 10 Detik",
+                                contentDescription = "Ulang 10 detik",
                                 palette = palette,
                                 size = 32.dp,
                                 iconSize = 18.dp,
@@ -1658,14 +1665,14 @@ fun VideoTabView(
                             ) {
                                 Icon(
                                     if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (isPlaying) "Jeda" else "Putar",
+                                    contentDescription = if (isPlaying) "Rehat bentar" else "Gas putar",
                                     tint = palette.accentContent,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
                             VideoIconButton(
                                 icon = Icons.Rounded.Forward10,
-                                contentDescription = "Maju 10 Detik",
+                                contentDescription = "Skip 10 detik",
                                 palette = palette,
                                 size = 32.dp,
                                 iconSize = 18.dp,
@@ -1676,7 +1683,7 @@ fun VideoTabView(
                             )
                             VideoIconButton(
                                 icon = Icons.Rounded.SkipNext,
-                                contentDescription = "Video Berikutnya",
+                                contentDescription = "Lanjut video berikutnya",
                                 palette = palette,
                                 size = 32.dp,
                                 iconSize = 20.dp,
@@ -1704,7 +1711,7 @@ fun VideoTabView(
                             )
                             VideoIconButton(
                                 icon = Icons.Rounded.Audiotrack,
-                                contentDescription = "Trek Audio",
+                                contentDescription = "Pilihan audio",
                                 palette = palette,
                                 active = activeMenu == VideoMenuPanel.AUDIO,
                                 size = 32.dp,
@@ -1736,7 +1743,7 @@ fun VideoTabView(
                             )
                             VideoIconButton(
                                 icon = volumeIcon,
-                                contentDescription = "Volume",
+                                contentDescription = "Atur suara",
                                 palette = palette,
                                 size = 32.dp,
                                 iconSize = 18.dp,
@@ -1758,7 +1765,7 @@ fun VideoTabView(
                             )
                             VideoIconButton(
                                 icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                contentDescription = if (isFullscreen) "Keluar Fullscreen" else "Fullscreen",
+                                contentDescription = if (isFullscreen) "Balik normal" else "Layar penuh",
                                 palette = palette,
                                 size = 32.dp,
                                 iconSize = 20.dp,
@@ -1874,7 +1881,7 @@ private fun VideoFolderItem(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (containsCurrent) "${group.videos.size} video • Sedang diputar" else "${group.videos.size} video",
+                text = if (containsCurrent) "${group.videos.size} video • Lagi diputar" else "${group.videos.size} video",
                 color = if (containsCurrent) palette.secondaryText else palette.mutedText,
                 fontSize = 10.5.sp,
                 maxLines = 1,
@@ -1884,7 +1891,7 @@ private fun VideoFolderItem(
         if (hovered) {
             VideoIconButton(
                 icon = Icons.Rounded.Close,
-                contentDescription = "Hapus Folder dari Daftar",
+                contentDescription = "Cabut dari list",
                 palette = palette,
                 size = 24.dp,
                 iconSize = 14.dp,
@@ -1929,9 +1936,9 @@ private fun VideoPopupPanel(
         ) {
             Text(
                 text = when (activeMenu) {
-                    VideoMenuPanel.SPEED -> "Kecepatan Putar"
-                    VideoMenuPanel.AUDIO -> "Pilih Trek Audio"
-                    VideoMenuPanel.SUBTITLE -> "Pilih Subtitle"
+                    VideoMenuPanel.SPEED -> "Mau secepet apa nih?"
+                    VideoMenuPanel.AUDIO -> "Mau pake audio yang mana?"
+                    VideoMenuPanel.SUBTITLE -> "Pilih subtitle biar makin paham"
                     VideoMenuPanel.NONE -> ""
                 },
                 color = palette.primaryText,
@@ -1944,7 +1951,7 @@ private fun VideoPopupPanel(
             ) {
                 if (activeMenu == VideoMenuPanel.SUBTITLE) {
                     VideoPillButton(
-                        label = "Muat .SRT/.ASS",
+                        label = "Tambah .SRT/.ASS",
                         icon = Icons.Rounded.Add,
                         palette = palette,
                         onClick = onAddExternalSubtitle
@@ -1982,7 +1989,7 @@ private fun VideoPopupPanel(
             VideoMenuPanel.AUDIO -> {
                 if (audioTracks.isEmpty()) {
                     Text(
-                        text = "Nggak ada trek audio terdeteksi",
+                        text = "Yah, trek audionya nggak kebaca nih",
                         color = palette.mutedText,
                         fontSize = 12.sp
                     )
@@ -2004,13 +2011,13 @@ private fun VideoPopupPanel(
                 val noneSelected = subTracks.none { it.selected }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     VideoTrackOptionRow(
-                        label = "Mati (Off)",
+                        label = "Matiin aja",
                         selected = noneSelected,
                         palette = palette,
                         onClick = { onSelectSubtitle(null) }
                     )
                     subTracks.forEach { track ->
-                        val suffix = if (track.isExternal) " • Eksternal" else ""
+                        val suffix = if (track.isExternal) " • File luar" else ""
                         VideoTrackOptionRow(
                             label = track.label.ifBlank { "Subtitle #${track.id}" } + suffix,
                             selected = track.selected,
