@@ -1152,6 +1152,7 @@ private fun DesktopMusicApp(
                         selected = activeTab == AppTab.LIBRARY,
                         palette = palette,
                         onClick = { activeTab = AppTab.LIBRARY }
+                        )
                         Spacer(Modifier.height(4.dp))
                     SidebarItem(
                         icon = Icons.Rounded.VideoLibrary,
